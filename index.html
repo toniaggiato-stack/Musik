@@ -397,12 +397,11 @@ function viewGuest() {
     return `${gHeader()}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
       ${rank.map(p => `<p>${esc(p.name)}: <b>${p.cards.length}</b> ${p.cards.length === 1 ? "Karte" : "Karten"}</p>`).join("")}</div>${myRow}`;
   }
-  if (gs.phase === "guess") return `${gHeader()}${bar}<div class="panel now"><h2>Wer weiss es?</h2>
-    <button class="buzzer" data-act="g-buzz" ${gBuzzed ? "disabled" : ""}>${gBuzzed ? "Gedrückt …" : "Ich weiss es!"}</button>
-    <p class="dim">Erst drücken, wenn du das Lied weisst.</p></div>${myRow}`;
+  if (gs.phase === "guess") return `${gHeader()}${bar}<div class="panel now"><div class="disc ${gs.playing ? "spin" : ""}"></div><h2>Wer weiss es?</h2>
+    <p class="dim">Schnapp dir das Mikrofon, wenn du das Lied weisst. Noch ${gs.deck} Lieder im Stapel.</p></div>${myRow}`;
   if (gs.phase === "place") {
     const who = gs.players[gs.turn];
-    if (gs.turn !== me) return `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} war schneller</h2><p class="dim">${esc(who.name)} sagt das Lied und ordnet es ein.</p></div>${myRow}`;
+    if (gs.turn !== me) return `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} hat das Mikrofon</h2><p class="dim">${esc(who.name)} sagt das Lied und ordnet es ein.</p></div>${myRow}`;
     if (!my.cards.length) gChoice = 0;
     let tl = "";
     for (let i = 0; i <= my.cards.length; i++) {
@@ -425,7 +424,7 @@ function roomBox() {
   const on = net.status === "on";
   return `<div class="panel"><h2>Mitspieler-Handys</h2>
     <div class="netline"><span class="code">${esc(lobby.room)}</span><span class="dim"><span class="dot ${on ? "on" : ""}"></span>${on ? net.conns.length + " verbunden" : net.status === "error" ? "keine Verbindung" : "verbinde …"}</span></div>
-    <p class="dim">Mitspieler öffnen den Link auf ihrem Handy und bekommen einen eigenen Buzzer. Sie brauchen kein Spotify.</p>
+    <p class="dim">Mitspieler öffnen den Link auf ihrem Handy, sehen dort ihre eigene Reihe und ordnen das Lied selbst ein. Sie brauchen kein Spotify.</p>
     <button data-act="share-room">Link für Mitspieler schicken</button></div>`;
 }
 
