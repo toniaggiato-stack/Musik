@@ -189,8 +189,12 @@ async function startCurrent() {
   render();
 }
 async function togglePause() {
-  try { await api("/me/player/" + (ui.playing ? "pause" : "play"), { method: "PUT" }); ui.playing = !ui.playing; ui.error = ""; }
-  catch (e) { ui.error = e.message; }
+  const dev = game.deviceId ? "?device_id=" + encodeURIComponent(game.deviceId) : "";
+  try { await api("/me/player/" + (ui.playing ? "pause" : "play") + dev, { method: "PUT" }); ui.playing = !ui.playing; ui.error = ""; }
+  catch (e) {
+    if (ui.playing) { ui.playing = false; ui.error = ""; }   // Pause auf verlorenem Gerät: gilt als pausiert
+    else return startCurrent();                             // Fortsetzen ging nicht: Lied neu starten bzw. Gerät wählen
+  }
   render();
 }
 
