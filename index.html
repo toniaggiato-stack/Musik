@@ -209,7 +209,7 @@ async function startGame() {
     const mode = lobby.mode === "line" ? "line" : "buzz";
     const need = lobby.players.length * 2 + 1;
     if (tracks.length < need) throw new Error(`Die Playlist hat nur ${tracks.length} spielbare Lieder – mindestens ${need} nötig (besser 50+).`);
-    game = { mode, goal: lobby.goal, players: lobby.players.map(n => ({ name: n, cards: [tracks.pop()] })),
+    game = { mode, goal: lobby.goal, players: lobby.players.map(n => ({ name: n, cards: mode === "line" ? [tracks.pop()] : [] })),
       deck: tracks, turn: 0, current: null, phase: "guess", choice: null, deviceId: null };
     nextSong(false);
   } catch (e) { ui.error = e.message; }
@@ -324,7 +324,7 @@ function cardHtml(c, cls = "") {
   return `<div class="card ${cls}"><div class="yr">${c.year}</div><div><div class="t">${esc(c.title)}</div><div class="dim">${esc(c.artist)}</div></div></div>`;
 }
 function slotLabel(cards, i) {
-  if (!cards.length) return "hier";
+  if (!cards.length) return "Erste Karte – hier ablegen";
   if (i === 0) return `vor ${cards[0].year}`;
   if (i === cards.length) return `nach ${cards[i - 1].year}`;
   return cards[i - 1].year === cards[i].year ? `auch ${cards[i].year}` : `zwischen ${cards[i - 1].year} und ${cards[i].year}`;
@@ -427,7 +427,7 @@ const actions = {
   award: el => award(+el.dataset.i),
   next: () => finishTurn(true),
   "next-nocard": () => finishTurn(false),
-  grab: el => { game.turn = +el.dataset.i; game.choice = null; game.phase = "place"; saveGame(); render(); },
+  grab: el => { game.turn = +el.dataset.i; game.choice = game.players[game.turn].cards.length ? null : 0; game.phase = "place"; saveGame(); render(); },
   ungrab: () => { game.choice = null; game.phase = "guess"; saveGame(); render(); },
   "fix-year": fixYear,
   pause: togglePause,
