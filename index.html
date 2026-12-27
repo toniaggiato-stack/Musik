@@ -56,11 +56,23 @@
   .score { background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: .9rem; }
   .score.active { background: var(--accent); color: var(--on-accent); font-weight: 700; }
   .now { text-align: center; padding: 22px 16px; }
-  .disc { width: 96px; height: 96px; border-radius: 50%; margin: 0 auto 12px;
-    background: radial-gradient(circle, var(--accent) 0 14%, var(--disc) 15% 100%); border: 4px solid var(--panel2); }
-  .disc.spin { animation: spin 3s linear infinite; }
+  .tt { display: block; width: 230px; max-width: 100%; height: auto; margin: 0 auto 12px; }
+  .tt .base { fill: var(--panel2); stroke: var(--line); stroke-width: 2; }
+  .tt .mat { fill: var(--field); }
+  .tt .vinyl { fill: var(--disc); }
+  .tt .groove { fill: none; stroke: #fff; stroke-opacity: .13; stroke-width: 1; }
+  .tt .shine { fill: none; stroke: #fff; stroke-opacity: .3; stroke-width: 3; stroke-linecap: round; }
+  .tt .label { fill: var(--accent); }
+  .tt .mark { fill: var(--on-accent); }
+  .tt .metal { fill: var(--dim); }
+  .tt .armline { stroke: var(--ink); stroke-width: 5; stroke-linecap: round; }
+  .tt .head { fill: var(--accent); }
+  .tt .rec { transform-box: view-box; transform-origin: 95px 85px; }
+  .tt .arm { transform-box: view-box; transform-origin: 192px 34px; transition: transform .7s ease; }
+  .tt.on .rec { animation: spin 2.4s linear infinite; }
+  .tt.on .arm { transform: rotate(25deg); }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .disc.spin { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .tt.on .rec { animation: none; } .tt .arm { transition: none; } }
   .timeline { display: flex; flex-direction: column; gap: 6px; }
   .slot { margin: 0; background: transparent; border: 2px dashed var(--line); color: var(--dim); padding: 10px; font-weight: 500; }
   .slot.sel { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--ink); }
@@ -103,6 +115,16 @@ const REDIRECT = location.origin + location.pathname;
 const DEFAULT_CID = "838b5e797fa04cfb8a4da83817665746"; // öffentliche Kennung der Spotify-App, kein Geheimnis
 const SCOPES = "playlist-read-private playlist-read-collaborative user-modify-playback-state user-read-playback-state";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const turntable = on => `<svg class="tt ${on ? "on" : ""}" viewBox="0 0 220 170" role="img" aria-label="${on ? "Plattenspieler läuft" : "Plattenspieler steht"}">
+  <rect class="base" x="3" y="3" width="214" height="164" rx="16"/><circle class="mat" cx="95" cy="85" r="74"/>
+  <g class="rec"><circle class="vinyl" cx="95" cy="85" r="70"/>
+    <circle class="groove" cx="95" cy="85" r="61"/><circle class="groove" cx="95" cy="85" r="52"/><circle class="groove" cx="95" cy="85" r="43"/><circle class="groove" cx="95" cy="85" r="34"/>
+    <path class="shine" d="M 95 27 A 58 58 0 0 1 145 56"/><path class="shine" d="M 95 143 A 58 58 0 0 1 45 114"/>
+    <circle class="label" cx="95" cy="85" r="24"/><rect class="mark" x="103" y="70" width="9" height="5" rx="2"/><rect class="mark" x="78" y="95" width="14" height="4" rx="2"/></g>
+  <circle class="metal" cx="95" cy="85" r="3.5"/>
+  <g class="arm"><line class="armline" x1="192" y1="34" x2="192" y2="118"/><rect class="head" x="184" y="112" width="16" height="24" rx="4"/></g>
+  <circle class="metal" cx="192" cy="34" r="11"/><circle class="mat" cx="192" cy="34" r="4"/>
+  <circle class="metal" cx="192" cy="150" r="6"/></svg>`;
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 let ui = { error: "", busy: "", playlists: null, devices: null, playing: false };
@@ -176,11 +198,17 @@ function playlistIdFrom(text) {
   const m = String(text).match(/playlist[/:]([A-Za-z0-9]{10,})/); if (m) return m[1];
   return /^[A-Za-z0-9]{16,}$/.test(text.trim()) ? text.trim() : null;
 }
+// Gleiches Lied in anderer Fassung erkennen ("Remastered", "Radio Edit", "feat." usw.)
+function songKey(title, artist) {
+  const n = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const base = n(title).replace(/\s*[\(\[][^\)\]]*[\)\]]/g, "").replace(/\s+-\s+.*$/, "").replace(/\s+(feat|ft)\.?\s.*$/, "").replace(/[^a-z0-9]+/g, "");
+  return (base || n(title)) + "|" + n(artist).split(",")[0].replace(/[^a-z0-9]+/g, "");
+}
 async function loadTracks(pid) {
   let j;
   try { j = await api(`/playlists/${pid}/items?limit=50`); }
   catch (e) { if (e.status !== 404 && e.status !== 403) throw e; j = await api(`/playlists/${pid}/tracks?limit=50`); }
-  const out = [], seen = new Set(), fixes = LS.get("years", {});
+  const out = [], seen = new Set(), byKey = new Map(), fixes = LS.get("years", {});
   for (;;) {
     for (const it of j.items || []) {
       const t = it && (it.item || it.track);
@@ -189,8 +217,12 @@ async function loadTracks(pid) {
       if (!year) continue;
       seen.add(t.id);
       const imgs = t.album?.images || [];
-      out.push({ id: t.id, uri: t.uri, title: t.name, artist: (t.artists || []).map(a => a.name).join(", "),
-        year, img: (imgs[1] || imgs[0] || {}).url || "" });
+      const tr = { id: t.id, uri: t.uri, title: t.name, artist: (t.artists || []).map(a => a.name).join(", "),
+        year, img: (imgs[1] || imgs[0] || {}).url || "" };
+      tr.key = songKey(tr.title, tr.artist);
+      const dup = byKey.get(tr.key);
+      if (dup) { if (tr.year < dup.year) Object.assign(dup, tr); continue; }   // Doppelt: die ältere Fassung behalten
+      byKey.set(tr.key, tr); out.push(tr);
     }
     if (!j.next) break;
     j = await api(j.next);
@@ -240,7 +272,11 @@ async function startGame() {
   if (!lobby.playlist) { ui.error = "Bitte eine Playlist wählen."; return render(); }
   ui.busy = "Lade Lieder …"; render();
   try {
-    const tracks = shuffle(await loadTracks(lobby.playlist.id));
+    let tracks = shuffle(await loadTracks(lobby.playlist.id));
+    // Lieder aus früheren Spielen kommen zuletzt dran (hinten im Array liegt, was zuerst gespielt wird)
+    let played = new Set(LS.get("played", []));
+    if (tracks.filter(t => !played.has(t.key)).length < lobby.players.length * 2 + 1) { played = new Set(); LS.set("played", []); }
+    tracks = [...tracks.filter(t => played.has(t.key)), ...tracks.filter(t => !played.has(t.key))];
     const mode = lobby.mode === "line" ? "line" : "buzz";
     const need = lobby.players.length * 2 + 1;
     if (tracks.length < need) throw new Error(`Die Playlist hat nur ${tracks.length} spielbare Lieder – mindestens ${need} nötig (besser 50+).`);
@@ -255,6 +291,7 @@ async function startGame() {
 function nextSong(advance) {
   if (advance) game.turn = (game.turn + 1) % game.players.length;
   game.current = game.deck.pop() || null;
+  if (game.current && game.current.key) { const pl = LS.get("played", []); pl.push(game.current.key); LS.set("played", pl.slice(-3000)); }
   game.phase = game.current ? "guess" : "over";
   game.choice = null; game.started = false;
 }
@@ -403,7 +440,7 @@ function gHeader() {
 }
 function viewGuest() {
   if (typeof Peer === "undefined") return `${head}<div class="err">Die Verbindung konnte nicht geladen werden. Bitte Seite neu laden.</div>`;
-  if (!gs || net.status !== "on") return `${head}${gHeader()}<div class="panel now"><div class="disc spin"></div>
+  if (!gs || net.status !== "on") return `${head}${gHeader()}<div class="panel now">${turntable(true)}
     <h2>${net.status === "waiting" ? "Warte auf das DJ-Handy" : "Verbinde mit dem DJ-Handy …"}</h2>
     <p class="dim">${net.status === "waiting" ? "Der Raum ist noch nicht offen. Der DJ muss Liederjahr geöffnet haben. Stimmt der Code?" : "Das dauert ein paar Sekunden."}</p></div>`;
   if (gs.none) return `${head}${gHeader()}<div class="panel now"><h2>Gleich geht's los</h2><p class="dim">Der DJ hat noch kein Spiel gestartet.</p></div>`;
@@ -424,9 +461,9 @@ function viewGuest() {
     return `${gHeader()}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
       ${rank.map(p => `<p>${esc(p.name)}: <b>${p.cards.length}</b> ${p.cards.length === 1 ? "Karte" : "Karten"}</p>`).join("")}</div>${myRow}`;
   }
-  if (gs.phase === "guess" && gs.started === false) return `${gHeader()}${bar}<div class="panel now"><div class="disc"></div><h2>Gleich kommt das nächste Lied</h2>
+  if (gs.phase === "guess" && gs.started === false) return `${gHeader()}${bar}<div class="panel now">${turntable(false)}<h2>Gleich kommt das nächste Lied</h2>
     <p class="dim">Der DJ startet es.</p></div>${myRow}`;
-  if (gs.phase === "guess") return `${gHeader()}${bar}<div class="panel now"><div class="disc ${gs.playing ? "spin" : ""}"></div><h2>Wer weiss es?</h2>
+  if (gs.phase === "guess") return `${gHeader()}${bar}<div class="panel now">${turntable(gs.playing)}<h2>Wer weiss es?</h2>
     <p class="dim">Schnapp dir das Mikrofon, wenn du das Lied weisst. Noch ${gs.deck} Lieder im Stapel.</p></div>${myRow}`;
   if (gs.phase === "name") {
     const who = gs.players[gs.turn];
@@ -553,7 +590,7 @@ function viewGuess() {
     if (i < cards.length) tl += cardHtml(cards[i]);
   }
   return `${scoreBar()}${errBox()}${deviceBox()}
-  <div class="panel now"><div class="disc ${ui.playing ? "spin" : ""}"></div>
+  <div class="panel now">${turntable(ui.playing)}
     <h2>${esc(p.name)} ${buzz ? "ordnet ein" : "ist dran"}</h2><p class="dim">${buzz ? `<b>${esc(game.current.title)}</b> – ${esc(game.current.artist)}<br>In welches Jahr gehört das Lied?` : `Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.`}</p>
     <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div></div>
   <div class="panel"><h2>Reihe von ${esc(p.name)}</h2><div class="timeline">${tl}</div>
@@ -573,7 +610,7 @@ function viewReveal() {
 function viewName() {
   const p = game.players[game.turn], c = game.current;
   return `${scoreBar()}${errBox()}
-  <div class="panel now"><h2>${esc(p.name)} hat das Mikrofon</h2><p class="dim">Zuerst das Lied laut sagen. Stimmt es?</p>
+  <div class="panel now">${turntable(ui.playing)}<h2>${esc(p.name)} hat das Mikrofon</h2><p class="dim">Zuerst das Lied laut sagen. Stimmt es?</p>
     <div class="t" style="font-size:1.5rem"><b>${esc(c.title)}</b></div><div>${esc(c.artist)}</div>
     <button class="primary" data-act="name-ok">Richtig gesagt – weiter zum Jahr</button>
     <button data-act="name-no">Falsch gesagt – keine Karte</button></div>
@@ -582,7 +619,7 @@ function viewName() {
 function viewReady() {
   const who = game.mode === "buzz" ? "" : `<p>Als Nächstes ist <b>${esc(game.players[game.turn].name)}</b> dran.</p>`;
   return `${scoreBar()}${errBox()}${deviceBox()}
-  <div class="panel now"><div class="disc"></div><h2>Bereit für das nächste Lied?</h2>${who}
+  <div class="panel now">${turntable(false)}<h2>Bereit für das nächste Lied?</h2>${who}
     <p class="dim">Noch ${game.deck.length + 1} Lieder im Stapel.</p>
     <button class="primary" data-act="replay" style="font-size:1.2rem;padding:18px">▶ Lied abspielen</button></div>
   <div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>
@@ -590,7 +627,7 @@ function viewReady() {
 }
 function viewBuzzGuess() {
   return `${scoreBar()}${errBox()}${deviceBox()}
-  <div class="panel now"><div class="disc ${ui.playing ? "spin" : ""}"></div>
+  <div class="panel now">${turntable(ui.playing)}
     <h2>Wer weiss es?</h2><p class="dim">Mikrofon schnappen und Lied sagen. Noch ${game.deck.length} Lieder im Stapel.</p>
     <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div></div>
   <div class="panel"><h2>Wer hat das Mikrofon?</h2>
