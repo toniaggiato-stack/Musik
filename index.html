@@ -3,12 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14213d">
+<meta name="theme-color" id="themeColor" content="#14213d">
 <title>Liederjahr – Musikquiz mit eigener Playlist</title>
 <style>
   :root {
     --bg: #14213d; --panel: #1f2f54; --panel2: #2a3d6b; --ink: #f4f1ea; --dim: #a9b4cc;
-    --accent: #fca311; --ok: #4cc38a; --bad: #ef6461; --radius: 14px;
+    --accent: #fca311; --on-accent: #14213d; --field: #121c36; --line: #4a5f93; --disc: #121c36;
+    --ok: #4cc38a; --bad: #ef6461; --err-bg: #5a2330; --radius: 14px;
+  }
+  html[data-theme="disco"] {
+    --bg: #1a0f33; --panel: #2a1a52; --panel2: #3d2873; --ink: #f7f3ff; --dim: #b9a9de;
+    --accent: #c8f53a; --on-accent: #1a0f33; --field: #120a26; --line: #6a4fb3; --disc: #120a26;
+    --ok: #5fe0a3; --bad: #ff6b8b; --err-bg: #5a1f3c;
+  }
+  html[data-theme="retro"] {
+    --bg: #f4ead7; --panel: #fffaf0; --panel2: #e9dcc3; --ink: #2b2118; --dim: #75644f;
+    --accent: #d9482b; --on-accent: #fffaf0; --field: #ffffff; --line: #b9a685; --disc: #2b2118;
+    --ok: #1f7a5c; --bad: #b3261e; --err-bg: #f7d4cc;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
@@ -24,48 +35,49 @@
   button, input, select { font: inherit; }
   button { cursor: pointer; border: 0; border-radius: 12px; padding: 13px 16px; background: var(--panel2);
     color: var(--ink); width: 100%; margin-top: 10px; font-weight: 600; }
-  button.primary { background: var(--accent); color: #14213d; }
+  button.primary { background: var(--accent); color: var(--on-accent); }
   button.small { width: auto; padding: 8px 12px; margin: 0; font-size: .9rem; }
   button:disabled { opacity: .45; cursor: default; }
-  input, select { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #3b4f80;
-    background: #121c36; color: var(--ink); margin-top: 6px; }
+  input, select { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--field); color: var(--ink); margin-top: 6px; }
   label { display: block; margin-top: 12px; font-size: .9rem; color: var(--dim); }
-  code { background: #121c36; padding: 2px 6px; border-radius: 6px; word-break: break-all; font-size: .85rem; }
+  code { background: var(--field); padding: 2px 6px; border-radius: 6px; word-break: break-all; font-size: .85rem; }
   ol { padding-left: 20px; margin: 8px 0; }
   li { margin: 6px 0; }
   .row { display: flex; gap: 8px; align-items: center; }
   .row > * { flex: 1; }
   .row > .fix { flex: 0 0 auto; }
-  .err { background: #5a2330; border-left: 4px solid var(--bad); padding: 10px 12px; border-radius: 8px; margin: 12px 0; }
+  .row > button:not(.small) { align-self: stretch; }
+  .err { background: var(--err-bg); border-left: 4px solid var(--bad); padding: 10px 12px; border-radius: 8px; margin: 12px 0; }
   .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 999px;
     padding: 6px 8px 6px 12px; margin: 4px 4px 0 0; }
-  .chip button { width: 26px; height: 26px; padding: 0; margin: 0; border-radius: 50%; background: #121c36; }
+  .chip button { width: 26px; height: 26px; padding: 0; margin: 0; border-radius: 50%; background: var(--field); }
   .scores { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
   .score { background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: .9rem; }
-  .score.active { background: var(--accent); color: #14213d; font-weight: 700; }
+  .score.active { background: var(--accent); color: var(--on-accent); font-weight: 700; }
   .now { text-align: center; padding: 22px 16px; }
   .disc { width: 96px; height: 96px; border-radius: 50%; margin: 0 auto 12px;
-    background: radial-gradient(circle, var(--accent) 0 14%, #121c36 15% 100%); border: 4px solid var(--panel2); }
+    background: radial-gradient(circle, var(--accent) 0 14%, var(--disc) 15% 100%); border: 4px solid var(--panel2); }
   .disc.spin { animation: spin 3s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .disc.spin { animation: none; } }
   .timeline { display: flex; flex-direction: column; gap: 6px; }
-  .slot { margin: 0; background: transparent; border: 2px dashed #4a5f93; color: var(--dim); padding: 10px; font-weight: 500; }
-  .slot.sel { border: 2px solid var(--accent); background: rgba(252,163,17,.15); color: var(--ink); }
+  .slot { margin: 0; background: transparent; border: 2px dashed var(--line); color: var(--dim); padding: 10px; font-weight: 500; }
+  .slot.sel { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--ink); }
   .card { display: flex; gap: 12px; align-items: center; background: var(--panel2); border-radius: 12px; padding: 8px 12px; }
   .card .yr { font-size: 1.35rem; font-weight: 800; color: var(--accent); min-width: 58px; }
   .card .t { font-weight: 600; }
   .card.new { outline: 2px solid var(--ok); }
   .reveal { text-align: center; }
-  .reveal img { width: 150px; height: 150px; border-radius: 12px; object-fit: cover; background: #121c36; }
+  .reveal img { width: 150px; height: 150px; border-radius: 12px; object-fit: cover; background: var(--field); }
   .reveal .big { font-size: 2.6rem; font-weight: 800; color: var(--accent); line-height: 1.1; }
   .verdict { font-size: 1.2rem; font-weight: 700; padding: 8px; border-radius: 10px; margin: 10px 0; }
-  .verdict.ok { background: rgba(76,195,138,.2); color: var(--ok); }
-  .verdict.bad { background: rgba(239,100,97,.2); color: var(--bad); }
+  .verdict.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+  .verdict.bad { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
   .list button { text-align: left; font-weight: 500; }
   a { color: var(--accent); }
   .buzzer { width: 230px; height: 230px; border-radius: 50%; margin: 14px auto; display: block; font-size: 1.6rem;
-    font-weight: 800; background: var(--accent); color: #14213d; box-shadow: 0 10px 0 #b86f00; }
+    font-weight: 800; background: var(--accent); color: var(--on-accent); box-shadow: 0 10px 0 #b86f00; }
   .buzzer:active { transform: translateY(6px); box-shadow: 0 4px 0 #b86f00; }
   .buzzer:disabled { background: var(--panel2); color: var(--dim); box-shadow: none; opacity: 1; }
   .score.me { outline: 2px solid var(--ink); }
@@ -94,6 +106,14 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 let ui = { error: "", busy: "", playlists: null, devices: null, playing: false };
+const THEMES = { nacht: "Nacht (Blau/Orange)", disco: "Disco (Violett/Limette)", retro: "Retro (Creme/Rot)" };
+function applyTheme(t) {
+  if (!THEMES[t]) t = "nacht";
+  if (document.documentElement.dataset.theme === t) return;
+  document.documentElement.dataset.theme = t;
+  document.getElementById("themeColor").content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+}
+applyTheme(LS.get("theme", "nacht"));
 let game = LS.get("game", null);
 let lobby = LS.get("lobby", { players: [], goal: 8, playlist: null });
 const saveGame = () => game ? LS.set("game", game) : LS.del("game");
@@ -278,10 +298,10 @@ function newRoomCode() { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return Array.from
 function netStop() { try { net.peer && net.peer.destroy(); } catch {} net = newNet(); }
 
 function publicState() {
-  if (!game || showLobby) return { none: true };
+  if (!game || showLobby) return { none: true, theme: LS.get("theme", "nacht") };
   const rev = game.phase === "reveal" && game.current;
   const slim = c => ({ title: c.title, artist: c.artist, year: c.year });
-  return { mode: game.mode, goal: game.goal, phase: game.phase, turn: game.turn, deck: game.deck.length, playing: ui.playing,
+  return { theme: LS.get("theme", "nacht"), mode: game.mode, goal: game.goal, phase: game.phase, turn: game.turn, deck: game.deck.length, playing: ui.playing,
     players: game.players.map(p => ({ name: p.name, cards: p.cards.map(slim) })),
     choice: rev ? game.choice : null, ok: rev && game.choice != null ? isCorrect() : null,
     current: rev ? { ...slim(game.current), img: game.current.img } : null };
@@ -348,6 +368,7 @@ function guestConnect() {
     if (!d || d.t !== "state") return;
     const j = JSON.stringify(d.s); if (j === gsJson) return;
     const old = gs; gs = d.s; gsJson = j;
+    if (gs.theme) { LS.set("theme", gs.theme); applyTheme(gs.theme); }
     if (gs.phase !== "place") gChoice = null;
     if (gs.phase !== "guess" || !old || old.deck !== gs.deck) gBuzzed = false;
     render();
@@ -472,6 +493,8 @@ function viewLobby() {
     <label>Spielart
       <select id="mode"><option value="buzz" ${lobby.mode !== "line" ? "selected" : ""}>Buzzer – wer es weiss, ordnet ein</option>
         <option value="line" ${lobby.mode === "line" ? "selected" : ""}>Zeitleiste – reihum ins Jahr einordnen</option></select></label>
+    <label>Farben
+      <select id="theme">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}" ${LS.get("theme", "nacht") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
     <label>Karten zum Sieg
       <select id="goal">${[5, 8, 10, 12, 15].map(n => `<option ${lobby.goal === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
   </div>
@@ -641,6 +664,7 @@ $app.addEventListener("click", e => { keepAwake(); const el = e.target.closest("
 $app.addEventListener("change", e => {
   if (e.target.id === "plsel" && e.target.value) { const p = ui.playlists.find(x => x.id === e.target.value); lobby.playlist = { id: p.id, name: p.name }; saveLobby(); render(); }
   if (e.target.id === "goal") { lobby.goal = +e.target.value; saveLobby(); }
+  if (e.target.id === "theme") { LS.set("theme", e.target.value); applyTheme(e.target.value); broadcast(); }
   if (e.target.id === "mode") { lobby.mode = e.target.value; saveLobby(); render(); }
 });
 $app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "pname") addPlayer(); });
