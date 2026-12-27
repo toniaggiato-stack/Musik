@@ -56,7 +56,17 @@
   .score { background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: .9rem; }
   .score.active { background: var(--accent); color: var(--on-accent); font-weight: 700; }
   .now { text-align: center; padding: 22px 16px; }
-  .tt { display: block; width: 230px; max-width: 100%; height: auto; margin: 0 auto 12px; }
+  .ttw { position: relative; width: 230px; max-width: 100%; margin: 0 auto 12px; }
+  .ttw.on { margin-top: 44px; }
+  .tt { display: block; width: 100%; height: auto; }
+  .note { position: absolute; top: 34%; font-size: 2.1rem; font-weight: 700; line-height: 1; color: var(--accent); opacity: 0; pointer-events: none;
+    text-shadow: 0 1px 0 var(--bg); animation: note 3.6s ease-out infinite; }
+  @keyframes note {
+    0% { transform: translate(0, 0) rotate(0deg) scale(.5); opacity: 0; }
+    15% { opacity: 1; }
+    70% { opacity: .9; }
+    100% { transform: translate(var(--dx), -125px) rotate(var(--rot)) scale(1.25); opacity: 0; }
+  }
   .tt .base { fill: var(--panel2); stroke: var(--line); stroke-width: 2; }
   .tt .mat { fill: var(--field); }
   .tt .vinyl { fill: var(--disc); }
@@ -72,7 +82,7 @@
   .tt.on .rec { animation: spin 2.4s linear infinite; }
   .tt.on .arm { transform: rotate(25deg); }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .tt.on .rec { animation: none; } .tt .arm { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .tt.on .rec { animation: none; } .tt .arm { transition: none; } .note { display: none; } }
   .timeline { display: flex; flex-direction: column; gap: 6px; }
   .slot { margin: 0; background: transparent; border: 2px dashed var(--line); color: var(--dim); padding: 10px; font-weight: 500; }
   .slot.sel { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--ink); }
@@ -115,7 +125,8 @@ const REDIRECT = location.origin + location.pathname;
 const DEFAULT_CID = "838b5e797fa04cfb8a4da83817665746"; // öffentliche Kennung der Spotify-App, kein Geheimnis
 const SCOPES = "playlist-read-private playlist-read-collaborative user-modify-playback-state user-read-playback-state";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const turntable = on => `<svg class="tt ${on ? "on" : ""}" viewBox="0 0 220 170" role="img" aria-label="${on ? "Plattenspieler läuft" : "Plattenspieler steht"}">
+const NOTES = [["♪", 18, -26, -18, 0], ["♫", 40, 18, 14, .7], ["♩", 30, -8, -10, 1.5], ["♬", 52, 30, 20, 2.2], ["♪", 10, -34, 12, 2.9]];
+const turntable = on => `<div class="ttw ${on ? "on" : ""}"><svg class="tt ${on ? "on" : ""}" viewBox="0 0 220 170" role="img" aria-label="${on ? "Plattenspieler läuft" : "Plattenspieler steht"}">
   <rect class="base" x="3" y="3" width="214" height="164" rx="16"/><circle class="mat" cx="95" cy="85" r="74"/>
   <g class="rec"><circle class="vinyl" cx="95" cy="85" r="70"/>
     <circle class="groove" cx="95" cy="85" r="61"/><circle class="groove" cx="95" cy="85" r="52"/><circle class="groove" cx="95" cy="85" r="43"/><circle class="groove" cx="95" cy="85" r="34"/>
@@ -124,7 +135,8 @@ const turntable = on => `<svg class="tt ${on ? "on" : ""}" viewBox="0 0 220 170"
   <circle class="metal" cx="95" cy="85" r="3.5"/>
   <g class="arm"><line class="armline" x1="192" y1="34" x2="192" y2="118"/><rect class="head" x="184" y="112" width="16" height="24" rx="4"/></g>
   <circle class="metal" cx="192" cy="34" r="11"/><circle class="mat" cx="192" cy="34" r="4"/>
-  <circle class="metal" cx="192" cy="150" r="6"/></svg>`;
+  <circle class="metal" cx="192" cy="150" r="6"/></svg>${on ? NOTES.map(([c, left, dx, rot, delay]) =>
+    `<span class="note" aria-hidden="true" style="left:${left}%;--dx:${dx}px;--rot:${rot}deg;animation-delay:${delay}s">${c}</span>`).join("") : ""}</div>`;
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 let ui = { error: "", busy: "", playlists: null, devices: null, playing: false };
@@ -371,8 +383,9 @@ function hostStart() {
   peer.on("disconnected", () => setTimeout(() => { if (net.peer === peer && !peer.destroyed) try { peer.reconnect(); } catch {} }, 1500));
   peer.on("error", e => {
     if (net.peer !== peer || e.type === "peer-unavailable") return;
-    const tries = net.tries + 1; netStop(); net.tries = tries; net.status = tries > 30 ? "error" : "connecting";
-    netChanged();
+    const tries = net.tries + 1, before = net.status, had = net.conns.length;
+    netStop(); net.tries = tries; net.status = tries > 30 ? "error" : "connecting";
+    if (before !== net.status || had) netChanged();          // nur neu zeichnen, wenn sich die Anzeige ändert
   });
 }
 function hostHandle(d) {
