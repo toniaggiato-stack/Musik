@@ -58,7 +58,7 @@
   .now { text-align: center; padding: 22px 16px; }
   .ttw { position: relative; width: 230px; max-width: 100%; margin: 0 auto 12px; }
   .ttw.on { margin-top: 44px; }
-  .tt { display: block; width: 100%; height: auto; }
+  .ttw > .tt { display: block; width: 100%; height: auto; }
   .note { position: absolute; top: 34%; font-size: 2.1rem; font-weight: 700; line-height: 1; color: var(--accent); opacity: 0; pointer-events: none;
     text-shadow: 0 1px 0 var(--bg); animation: note 3.6s ease-out infinite; }
   @keyframes note {
@@ -71,18 +71,19 @@
   .tt .mat { fill: var(--field); }
   .tt .vinyl { fill: var(--disc); }
   .tt .groove { fill: none; stroke: #fff; stroke-opacity: .13; stroke-width: 1; }
-  .tt .shine { fill: none; stroke: #fff; stroke-opacity: .3; stroke-width: 3; stroke-linecap: round; }
+  .tt .shine { fill: none; stroke: #fff; stroke-opacity: .45; stroke-width: 4; stroke-linecap: round; }
   .tt .label { fill: var(--accent); }
   .tt .mark { fill: var(--on-accent); }
   .tt .metal { fill: var(--dim); }
   .tt .armline { stroke: var(--ink); stroke-width: 5; stroke-linecap: round; }
   .tt .head { fill: var(--accent); }
-  .tt .rec { transform-box: view-box; transform-origin: 95px 85px; }
-  .tt .arm { transform-box: view-box; transform-origin: 192px 34px; transition: transform .7s ease; }
-  .tt.on .rec { animation: spin 2.4s linear infinite; }
-  .tt.on .arm { transform: rotate(25deg); }
+  .ttw .rec { position: absolute; left: 11.364%; top: 8.824%; width: 63.636%; aspect-ratio: 1; will-change: transform; }
+  .ttw .armw { position: absolute; inset: 0; transform-origin: 87.27% 20%; transition: transform .7s ease; }
+  .ttw svg { display: block; width: 100%; height: 100%; }
+  .ttw.on .rec { animation: spin 2.2s linear infinite; }
+  .ttw.on .armw { transform: rotate(25deg); }
+  .tt .half { fill: var(--on-accent); fill-opacity: .28; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .tt.on .rec { animation: none; } .tt .arm { transition: none; } .note { display: none; } }
   .timeline { display: flex; flex-direction: column; gap: 6px; }
   .slot { margin: 0; background: transparent; border: 2px dashed var(--line); color: var(--dim); padding: 10px; font-weight: 500; }
   .slot.sel { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--ink); }
@@ -126,16 +127,16 @@ const DEFAULT_CID = "838b5e797fa04cfb8a4da83817665746"; // öffentliche Kennung 
 const SCOPES = "playlist-read-private playlist-read-collaborative user-modify-playback-state user-read-playback-state";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NOTES = [["♪", 18, -26, -18, 0], ["♫", 40, 18, 14, .7], ["♩", 30, -8, -10, 1.5], ["♬", 52, 30, 20, 2.2], ["♪", 10, -34, 12, 2.9]];
-const turntable = on => `<div class="ttw ${on ? "on" : ""}"><svg class="tt ${on ? "on" : ""}" viewBox="0 0 220 170" role="img" aria-label="${on ? "Plattenspieler läuft" : "Plattenspieler steht"}">
-  <rect class="base" x="3" y="3" width="214" height="164" rx="16"/><circle class="mat" cx="95" cy="85" r="74"/>
-  <g class="rec"><circle class="vinyl" cx="95" cy="85" r="70"/>
-    <circle class="groove" cx="95" cy="85" r="61"/><circle class="groove" cx="95" cy="85" r="52"/><circle class="groove" cx="95" cy="85" r="43"/><circle class="groove" cx="95" cy="85" r="34"/>
-    <path class="shine" d="M 95 27 A 58 58 0 0 1 145 56"/><path class="shine" d="M 95 143 A 58 58 0 0 1 45 114"/>
-    <circle class="label" cx="95" cy="85" r="24"/><rect class="mark" x="103" y="70" width="9" height="5" rx="2"/><rect class="mark" x="78" y="95" width="14" height="4" rx="2"/></g>
-  <circle class="metal" cx="95" cy="85" r="3.5"/>
-  <g class="arm"><line class="armline" x1="192" y1="34" x2="192" y2="118"/><rect class="head" x="184" y="112" width="16" height="24" rx="4"/></g>
-  <circle class="metal" cx="192" cy="34" r="11"/><circle class="mat" cx="192" cy="34" r="4"/>
-  <circle class="metal" cx="192" cy="150" r="6"/></svg>${on ? NOTES.map(([c, left, dx, rot, delay]) =>
+const turntable = on => `<div class="ttw ${on ? "on" : ""}" role="img" aria-label="${on ? "Plattenspieler läuft" : "Plattenspieler steht"}">
+  <svg class="tt" viewBox="0 0 220 170"><rect class="base" x="3" y="3" width="214" height="164" rx="16"/><circle class="mat" cx="95" cy="85" r="74"/><circle class="metal" cx="192" cy="150" r="6"/></svg>
+  <div class="rec"><svg class="tt" viewBox="0 0 140 140"><circle class="vinyl" cx="70" cy="70" r="70"/>
+    <circle class="groove" cx="70" cy="70" r="61"/><circle class="groove" cx="70" cy="70" r="52"/><circle class="groove" cx="70" cy="70" r="43"/><circle class="groove" cx="70" cy="70" r="34"/>
+    <path class="shine" d="M 70 12 A 58 58 0 0 1 120 41"/><path class="shine" d="M 70 128 A 58 58 0 0 1 20 99"/>
+    <circle class="label" cx="70" cy="70" r="24"/><path class="half" d="M 46 70 A 24 24 0 0 1 94 70 Z"/>
+    <rect class="mark" x="78" y="76" width="10" height="5" rx="2"/><circle class="metal" cx="70" cy="70" r="3.5"/></svg></div>
+  <div class="armw"><svg class="tt" viewBox="0 0 220 170"><line class="armline" x1="192" y1="34" x2="192" y2="118"/><rect class="head" x="184" y="112" width="16" height="24" rx="4"/>
+    <circle class="metal" cx="192" cy="34" r="11"/><circle class="mat" cx="192" cy="34" r="4"/></svg></div>
+  ${on ? NOTES.map(([c, left, dx, rot, delay]) =>
     `<span class="note" aria-hidden="true" style="left:${left}%;--dx:${dx}px;--rot:${rot}deg;animation-delay:${delay}s">${c}</span>`).join("") : ""}</div>`;
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -771,6 +772,9 @@ $app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id ===
   if (!guest && LS.get("tok", null) && !lobby.room) { lobby.room = newRoomCode(); saveLobby(); }
   render();
   guest ? guestStart() : hostStart();
+  if (!guest && game && game.phase !== "over" && game.started !== false && LS.get("tok", null)) {
+    try { const st = await api("/me/player"); if (st && st.is_playing) { ui.playing = true; render(); } } catch {}
+  }
   const pend = LS.get("pendingPl", null);
   if (pend && LS.get("tok", null)) { LS.del("pendingPl"); await choosePlaylist(pend); }
 })();
