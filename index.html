@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14213d">
+<title>Liederjahr – Musikquiz mit eigener Playlist</title>
+<style>
+  :root {
+    --bg: #14213d; --panel: #1f2f54; --panel2: #2a3d6b; --ink: #f4f1ea; --dim: #a9b4cc;
+    --accent: #fca311; --ok: #4cc38a; --bad: #ef6461; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 17px; line-height: 1.45; }
+  body { padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 1.7rem; margin: 8px 0 4px; letter-spacing: .5px; }
+  h1 span { color: var(--accent); }
+  h2 { font-size: 1.15rem; margin: 0 0 10px; }
+  p { margin: 8px 0; }
+  .dim { color: var(--dim); font-size: .9rem; }
+  .panel { background: var(--panel); border-radius: var(--radius); padding: 16px; margin: 14px 0; }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; border: 0; border-radius: 12px; padding: 13px 16px; background: var(--panel2);
+    color: var(--ink); width: 100%; margin-top: 10px; font-weight: 600; }
+  button.primary { background: var(--accent); color: #14213d; }
+  button.small { width: auto; padding: 8px 12px; margin: 0; font-size: .9rem; }
+  button:disabled { opacity: .45; cursor: default; }
+  input, select { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #3b4f80;
+    background: #121c36; color: var(--ink); margin-top: 6px; }
+  label { display: block; margin-top: 12px; font-size: .9rem; color: var(--dim); }
+  code { background: #121c36; padding: 2px 6px; border-radius: 6px; word-break: break-all; font-size: .85rem; }
+  ol { padding-left: 20px; margin: 8px 0; }
+  li { margin: 6px 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .row > .fix { flex: 0 0 auto; }
+  .err { background: #5a2330; border-left: 4px solid var(--bad); padding: 10px 12px; border-radius: 8px; margin: 12px 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 999px;
+    padding: 6px 8px 6px 12px; margin: 4px 4px 0 0; }
+  .chip button { width: 26px; height: 26px; padding: 0; margin: 0; border-radius: 50%; background: #121c36; }
+  .scores { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .score { background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: .9rem; }
+  .score.active { background: var(--accent); color: #14213d; font-weight: 700; }
+  .now { text-align: center; padding: 22px 16px; }
+  .disc { width: 96px; height: 96px; border-radius: 50%; margin: 0 auto 12px;
+    background: radial-gradient(circle, var(--accent) 0 14%, #121c36 15% 100%); border: 4px solid var(--panel2); }
+  .disc.spin { animation: spin 3s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .disc.spin { animation: none; } }
+  .timeline { display: flex; flex-direction: column; gap: 6px; }
+  .slot { margin: 0; background: transparent; border: 2px dashed #4a5f93; color: var(--dim); padding: 10px; font-weight: 500; }
+  .slot.sel { border: 2px solid var(--accent); background: rgba(252,163,17,.15); color: var(--ink); }
+  .card { display: flex; gap: 12px; align-items: center; background: var(--panel2); border-radius: 12px; padding: 8px 12px; }
+  .card .yr { font-size: 1.35rem; font-weight: 800; color: var(--accent); min-width: 58px; }
+  .card .t { font-weight: 600; }
+  .card.new { outline: 2px solid var(--ok); }
+  .reveal { text-align: center; }
+  .reveal img { width: 150px; height: 150px; border-radius: 12px; object-fit: cover; background: #121c36; }
+  .reveal .big { font-size: 2.6rem; font-weight: 800; color: var(--accent); line-height: 1.1; }
+  .verdict { font-size: 1.2rem; font-weight: 700; padding: 8px; border-radius: 10px; margin: 10px 0; }
+  .verdict.ok { background: rgba(76,195,138,.2); color: var(--ok); }
+  .verdict.bad { background: rgba(239,100,97,.2); color: var(--bad); }
+  .list button { text-align: left; font-weight: 500; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+"use strict";
+/* ---------- Speicher & Helfer ---------- */
+const LS = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem("lj_" + k)); return v ?? d; } catch { return d; } },
+  set(k, v) { localStorage.setItem("lj_" + k, JSON.stringify(v)); },
+  del(k) { localStorage.removeItem("lj_" + k); }
+};
+const $app = document.getElementById("app");
+const REDIRECT = location.origin + location.pathname;
+const SCOPES = "playlist-read-private playlist-read-collaborative user-modify-playback-state user-read-playback-state";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+let ui = { error: "", busy: "", playlists: null, devices: null, playing: false };
+let game = LS.get("game", null);
+let lobby = LS.get("lobby", { players: [], goal: 10, playlist: null });
+const saveGame = () => game ? LS.set("game", game) : LS.del("game");
+const saveLobby = () => LS.set("lobby", lobby);
+
+/* ---------- Spotify-Anmeldung (PKCE, ohne Server) ---------- */
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function randomString(n) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(n)), x => chars[x % chars.length]).join("");
+}
+async function login() {
+  const verifier = randomString(64), state = randomString(16);
+  LS.set("pkce", { verifier, state });
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  const q = new URLSearchParams({ client_id: LS.get("cid", ""), response_type: "code", redirect_uri: REDIRECT,
+    scope: SCOPES, state, code_challenge_method: "S256", code_challenge: challenge });
+  location.href = "https://accounts.spotify.com/authorize?" + q;
+}
+async function tokenRequest(params) {
+  const r = await fetch("https://accounts.spotify.com/api/token", { method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: LS.get("cid", ""), ...params }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Anmeldung fehlgeschlagen: " + (j.error_description || j.error || r.status));
+  const old = LS.get("tok", {});
+  LS.set("tok", { access: j.access_token, refresh: j.refresh_token || old.refresh, exp: Date.now() + (j.expires_in - 60) * 1000 });
+}
+async function accessToken(force) {
+  let t = LS.get("tok", null);
+  if (!t) throw new Error("Nicht angemeldet");
+  if (force || Date.now() > t.exp) {
+    try { await tokenRequest({ grant_type: "refresh_token", refresh_token: t.refresh }); }
+    catch (e) { LS.del("tok"); throw new Error("Sitzung abgelaufen – bitte neu mit Spotify verbinden."); }
+    t = LS.get("tok", null);
+  }
+  return t.access;
+}
+async function api(path, opts = {}, retry = true) {
+  const tok = await accessToken();
+  const r = await fetch(path.startsWith("http") ? path : "https://api.spotify.com/v1" + path, {
+    method: opts.method || "GET",
+    headers: { Authorization: "Bearer " + tok, ...(opts.body ? { "Content-Type": "application/json" } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined });
+  if (r.status === 401 && retry) { await accessToken(true); return api(path, opts, false); }
+  if (r.status === 204 || r.status === 202) return null;
+  const text = await r.text();
+  let j = null; try { j = JSON.parse(text); } catch {}
+  if (!r.ok) { const e = new Error(j?.error?.message || ("Spotify-Fehler " + r.status)); e.status = r.status; e.reason = j?.error?.reason; throw e; }
+  return j;
+}
+
+/* ---------- Playlists & Songs ---------- */
+async function loadPlaylists() {
+  let url = "/me/playlists?limit=50", out = [];
+  while (url && out.length < 500) { const j = await api(url); out.push(...(j.items || []).filter(Boolean)); url = j.next; }
+  return out.map(p => ({ id: p.id, name: p.name, total: (p.items || p.tracks || {}).total }));
+}
+function playlistIdFrom(text) {
+  const m = String(text).match(/playlist[/:]([A-Za-z0-9]{10,})/); if (m) return m[1];
+  return /^[A-Za-z0-9]{16,}$/.test(text.trim()) ? text.trim() : null;
+}
+async function loadTracks(pid) {
+  let j;
+  try { j = await api(`/playlists/${pid}/items?limit=50`); }
+  catch (e) { if (e.status !== 404 && e.status !== 403) throw e; j = await api(`/playlists/${pid}/tracks?limit=50`); }
+  const out = [], seen = new Set(), fixes = LS.get("years", {});
+  for (;;) {
+    for (const it of j.items || []) {
+      const t = it && (it.item || it.track);
+      if (!t || t.type !== "track" || t.is_local || !t.uri || seen.has(t.id)) continue;
+      const year = fixes[t.id] || parseInt((t.album?.release_date || "").slice(0, 4), 10);
+      if (!year) continue;
+      seen.add(t.id);
+      const imgs = t.album?.images || [];
+      out.push({ id: t.id, uri: t.uri, title: t.name, artist: (t.artists || []).map(a => a.name).join(", "),
+        year, img: (imgs[1] || imgs[0] || {}).url || "" });
+    }
+    if (!j.next) break;
+    j = await api(j.next);
+  }
+  return out;
+}
+
+/* ---------- Wiedergabe ---------- */
+async function loadDevices() { const j = await api("/me/player/devices"); return (j?.devices || []).filter(d => !d.is_restricted); }
+async function playTrack(track) {
+  const dev = game.deviceId ? "?device_id=" + encodeURIComponent(game.deviceId) : "";
+  await api("/me/player/play" + dev, { method: "PUT", body: { uris: [track.uri], position_ms: 0 } });
+  ui.playing = true;
+}
+async function startCurrent() {
+  ui.error = "";
+  try { await playTrack(game.current); ui.devices = null; }
+  catch (e) {
+    ui.playing = false;
+    if (e.status === 404 || e.status === 403 || e.status === 502) {
+      ui.error = e.reason === "PREMIUM_REQUIRED" ? "Dafür braucht es Spotify Premium."
+        : "Kein Spotify-Gerät gefunden. Öffne die Spotify-App, starte kurz irgendein Lied, komm zurück und wähle das Gerät.";
+      try { ui.devices = await loadDevices(); } catch { ui.devices = []; }
+    } else ui.error = e.message;
+  }
+  render();
+}
+async function togglePause() {
+  try { await api("/me/player/" + (ui.playing ? "pause" : "play"), { method: "PUT" }); ui.playing = !ui.playing; ui.error = ""; }
+  catch (e) { ui.error = e.message; }
+  render();
+}
+
+/* ---------- Spielablauf ---------- */
+async function startGame() {
+  ui.error = "";
+  if (lobby.players.length < 1) { ui.error = "Bitte mindestens einen Spieler oder ein Team eintragen."; return render(); }
+  if (!lobby.playlist) { ui.error = "Bitte eine Playlist wählen."; return render(); }
+  ui.busy = "Lade Lieder …"; render();
+  try {
+    const tracks = shuffle(await loadTracks(lobby.playlist.id));
+    const need = lobby.players.length * 2 + 1;
+    if (tracks.length < need) throw new Error(`Die Playlist hat nur ${tracks.length} spielbare Lieder – mindestens ${need} nötig (besser 50+).`);
+    game = { goal: lobby.goal, players: lobby.players.map(n => ({ name: n, cards: [tracks.pop()] })),
+      deck: tracks, turn: 0, current: null, phase: "guess", choice: null, deviceId: null };
+    nextSong(false);
+  } catch (e) { ui.error = e.message; }
+  ui.busy = ""; saveGame(); render();
+  if (game?.current) startCurrent();
+}
+function nextSong(advance) {
+  if (advance) game.turn = (game.turn + 1) % game.players.length;
+  game.current = game.deck.pop() || null;
+  game.phase = game.current ? "guess" : "over";
+  game.choice = null;
+}
+function isCorrect() {
+  const cards = game.players[game.turn].cards, i = game.choice, y = game.current.year;
+  return (i === 0 || cards[i - 1].year <= y) && (i === cards.length || y <= cards[i].year);
+}
+function confirmChoice() { game.phase = "reveal"; saveGame(); render(); }
+function finishTurn() {
+  const p = game.players[game.turn];
+  if (isCorrect()) p.cards.splice(game.choice, 0, game.current);
+  if (p.cards.length >= game.goal) { game.phase = "over"; game.winner = game.turn; game.current = null; }
+  else nextSong(true);
+  saveGame(); render();
+  if (game.phase === "over") api("/me/player/pause", { method: "PUT" }).catch(() => {});
+  else startCurrent();
+}
+function fixYear() {
+  const v = parseInt(prompt("Richtiges Erscheinungsjahr:", game.current.year), 10);
+  if (!v || v < 1900 || v > 2100) return;
+  game.current.year = v;
+  const f = LS.get("years", {}); f[game.current.id] = v; LS.set("years", f);
+  saveGame(); render();
+}
+function skipSong() { nextSong(false); saveGame(); render(); if (game.current) startCurrent(); }
+
+/* ---------- Ansichten ---------- */
+const errBox = () => ui.error ? `<div class="err">${esc(ui.error)}</div>` : "";
+const head = `<h1>Lieder<span>jahr</span></h1>`;
+
+function viewSetup() {
+  return `${head}<p class="dim">Musikquiz mit eurer eigenen Spotify-Playlist: Lied hören, ins richtige Jahr einordnen.</p>${errBox()}
+  <div class="panel"><h2>Einmalige Einrichtung (ca. 5 Minuten)</h2>
+  <ol>
+    <li>Öffne <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> und melde dich mit deinem Spotify-Konto an (Premium nötig).</li>
+    <li><b>Create app</b> → Name frei wählbar → bei <b>Redirect URI</b> genau das eintragen:<br><code id="redir">${esc(REDIRECT)}</code>
+      <button class="small" data-act="copy-redirect" style="margin-top:6px">Kopieren</button></li>
+    <li>Bei «APIs used» <b>Web API</b> ankreuzen, speichern.</li>
+    <li>Die <b>Client ID</b> kopieren und hier einfügen:</li>
+  </ol>
+  <label>Client ID<input id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="z. B. 3f1a…"></label>
+  <button class="primary" data-act="save-cid">Speichern</button></div>`;
+}
+function viewLogin() {
+  return `${head}${errBox()}<div class="panel"><h2>Mit Spotify verbinden</h2>
+  <p class="dim">Die Musik läuft danach über deine Spotify-App (Handy, Lautsprecher, TV …).</p>
+  <button class="primary" data-act="login">Mit Spotify verbinden</button>
+  <button data-act="reset-cid">Client ID ändern</button></div>`;
+}
+function viewLobby() {
+  const pls = ui.playlists;
+  return `${head}${errBox()}
+  ${game ? `<div class="panel"><h2>Laufendes Spiel</h2><button class="primary" data-act="resume">Weiterspielen</button></div>` : ""}
+  <div class="panel"><h2>1. Playlist</h2>
+    ${lobby.playlist ? `<p>Gewählt: <b>${esc(lobby.playlist.name)}</b></p>` : ""}
+    ${pls ? `<select id="plsel"><option value="">– Playlist wählen –</option>${pls.map(p =>
+        `<option value="${esc(p.id)}" ${lobby.playlist?.id === p.id ? "selected" : ""}>${esc(p.name)}${p.total != null ? ` (${p.total})` : ""}</option>`).join("")}</select>`
+      : `<button data-act="load-pls">Meine Playlists laden</button>`}
+    <label>oder Playlist-Link einfügen
+      <div class="row"><input id="pllink" placeholder="https://open.spotify.com/playlist/…"><button class="small fix" data-act="use-link">OK</button></div></label>
+  </div>
+  <div class="panel"><h2>2. Spieler / Teams</h2>
+    <div>${lobby.players.map((n, i) => `<span class="chip">${esc(n)}<button data-act="del-player" data-i="${i}" aria-label="entfernen">×</button></span>`).join("") || `<span class="dim">Noch niemand eingetragen.</span>`}</div>
+    <div class="row" style="margin-top:8px"><input id="pname" placeholder="Name" maxlength="20" enterkeyhint="done"><button class="small fix" data-act="add-player">Hinzufügen</button></div>
+    <label>Karten zum Sieg
+      <select id="goal">${[5, 8, 10, 12, 15].map(n => `<option ${lobby.goal === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+  </div>
+  <button class="primary" data-act="start" ${ui.busy ? "disabled" : ""}>${ui.busy ? esc(ui.busy) : "Spiel starten"}</button>
+  <button data-act="share">Link an Familie schicken</button>
+  <button data-act="logout">Spotify trennen</button>
+  <div class="panel"><h2>So geht's</h2><ol>
+    <li>Spotify-App öffnen und Handy mit dem Bildschirm nach unten legen bzw. Lautsprecher verbinden.</li>
+    <li>Ein Lied läuft – wer dran ist, tippt, <b>wo es zeitlich in die eigene Reihe gehört</b>.</li>
+    <li>Richtig = Karte behalten. Wer zuerst genug Karten hat, gewinnt.</li></ol></div>`;
+}
+function scoreBar() {
+  return `<div class="scores">${game.players.map((p, i) =>
+    `<span class="score ${i === game.turn && game.phase !== "over" ? "active" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
+}
+function deviceBox() {
+  if (!ui.devices) return "";
+  return `<div class="panel list"><h2>Gerät wählen</h2>
+    ${ui.devices.length ? ui.devices.map(d => `<button data-act="pick-device" data-id="${esc(d.id)}">${esc(d.name)} <span class="dim">(${esc(d.type)})</span></button>`).join("")
+      : `<p class="dim">Kein Gerät sichtbar.</p>`}
+    <button data-act="retry">Erneut suchen</button></div>`;
+}
+function cardHtml(c, cls = "") {
+  return `<div class="card ${cls}"><div class="yr">${c.year}</div><div><div class="t">${esc(c.title)}</div><div class="dim">${esc(c.artist)}</div></div></div>`;
+}
+function slotLabel(cards, i) {
+  if (!cards.length) return "hier";
+  if (i === 0) return `vor ${cards[0].year}`;
+  if (i === cards.length) return `nach ${cards[i - 1].year}`;
+  return cards[i - 1].year === cards[i].year ? `auch ${cards[i].year}` : `zwischen ${cards[i - 1].year} und ${cards[i].year}`;
+}
+function viewGuess() {
+  const p = game.players[game.turn], cards = p.cards;
+  let tl = "";
+  for (let i = 0; i <= cards.length; i++) {
+    tl += `<button class="slot ${game.choice === i ? "sel" : ""}" data-act="slot" data-i="${i}">${game.choice === i ? "▶ " : ""}${slotLabel(cards, i)}</button>`;
+    if (i < cards.length) tl += cardHtml(cards[i]);
+  }
+  return `${scoreBar()}${errBox()}${deviceBox()}
+  <div class="panel now"><div class="disc ${ui.playing ? "spin" : ""}"></div>
+    <h2>${esc(p.name)} ist dran</h2><p class="dim">Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.</p>
+    <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div></div>
+  <div class="panel"><h2>Reihe von ${esc(p.name)}</h2><div class="timeline">${tl}</div>
+    <button class="primary" data-act="confirm" ${game.choice == null ? "disabled" : ""}>Festlegen &amp; aufdecken</button></div>
+  <div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>`;
+}
+function viewReveal() {
+  const p = game.players[game.turn], c = game.current, ok = isCorrect();
+  return `${scoreBar()}${errBox()}
+  <div class="panel reveal">${c.img ? `<img src="${esc(c.img)}" alt="">` : ""}
+    <div class="big">${c.year}</div><div class="t"><b>${esc(c.title)}</b></div><div class="dim">${esc(c.artist)}</div>
+    <div class="verdict ${ok ? "ok" : "bad"}">${ok ? "✓ Richtig – Karte für " + esc(p.name) : "✗ Falsch – keine Karte"}</div>
+    <p class="dim">Getippt: ${slotLabel(p.cards, game.choice)}</p>
+    <button class="primary" data-act="next">Weiter</button>
+    <button data-act="fix-year">Jahr stimmt nicht? Korrigieren</button></div>`;
+}
+function viewOver() {
+  const rank = game.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.cards.length - a.cards.length);
+  return `${head}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
+    ${rank.map(p => `<p>${esc(p.name)}: <b>${p.cards.length}</b> Karten</p>`).join("")}
+    <button class="primary" data-act="quit">Neues Spiel</button></div>
+  <div class="panel"><h2>Reihe von ${esc(rank[0].name)}</h2><div class="timeline">${rank[0].cards.map(c => cardHtml(c)).join("")}</div></div>`;
+}
+let showLobby = !game;
+function render() {
+  let html;
+  if (!LS.get("cid", "")) html = viewSetup();
+  else if (!LS.get("tok", null)) html = viewLogin();
+  else if (!game || showLobby) html = viewLobby();
+  else html = game.phase === "guess" ? viewGuess() : game.phase === "reveal" ? viewReveal() : viewOver();
+  $app.innerHTML = html;
+}
+
+/* ---------- Bedienung ---------- */
+function addPlayer() {
+  const el = document.getElementById("pname"), n = el.value.trim();
+  if (n && lobby.players.length < 10) { lobby.players.push(n); saveLobby(); render(); document.getElementById("pname").focus(); }
+}
+const actions = {
+  "copy-redirect": () => navigator.clipboard?.writeText(REDIRECT),
+  "save-cid": () => { const v = document.getElementById("cid").value.trim();
+    if (!/^[0-9a-f]{32}$/i.test(v)) { ui.error = "Das sieht nicht nach einer Client ID aus (32 Zeichen)."; } else { LS.set("cid", v); ui.error = ""; } render(); },
+  "reset-cid": () => { LS.del("cid"); render(); },
+  login,
+  logout: () => { LS.del("tok"); render(); },
+  "load-pls": async () => { try { ui.playlists = await loadPlaylists(); ui.error = ""; } catch (e) { ui.error = e.message; } render(); },
+  "use-link": async () => {
+    const id = playlistIdFrom(document.getElementById("pllink").value);
+    if (!id) { ui.error = "Kein gültiger Playlist-Link."; return render(); }
+    await choosePlaylist(id);
+  },
+  "add-player": addPlayer,
+  "del-player": el => { lobby.players.splice(+el.dataset.i, 1); saveLobby(); render(); },
+  start: () => { showLobby = false; startGame().then(() => { if (!game) { showLobby = true; render(); } }); },
+  resume: () => { showLobby = false; render(); },
+  share: async () => {
+    const u = new URL(REDIRECT); u.searchParams.set("cid", LS.get("cid", ""));
+    if (lobby.playlist) u.searchParams.set("pl", lobby.playlist.id);
+    const data = { title: "Liederjahr", text: "Musikquiz mit unserer Playlist:", url: u.toString() };
+    try { if (navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(data.url); alert("Link kopiert:\n" + data.url); } } catch {}
+  },
+  slot: el => { game.choice = +el.dataset.i; render(); },
+  confirm: confirmChoice,
+  next: finishTurn,
+  "fix-year": fixYear,
+  pause: togglePause,
+  replay: startCurrent,
+  retry: startCurrent,
+  "pick-device": el => { game.deviceId = el.dataset.id; saveGame(); startCurrent(); },
+  skip: () => { if (confirm("Dieses Lied überspringen?")) skipSong(); },
+  quit: () => { if (game.phase === "over" || confirm("Spiel wirklich beenden?")) {
+    if (game.phase !== "over") api("/me/player/pause", { method: "PUT" }).catch(() => {});
+    game = null; saveGame(); showLobby = true; render(); } }
+};
+async function choosePlaylist(id) {
+  try { const p = await api(`/playlists/${id}`); lobby.playlist = { id, name: p.name }; ui.error = ""; }
+  catch (e) { ui.error = e.status === 404 || e.status === 403 ? "Playlist nicht gefunden oder kein Zugriff (ist sie öffentlich oder geteilt?)." : e.message; }
+  saveLobby(); render();
+}
+$app.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el && !el.disabled) actions[el.dataset.act]?.(el); });
+$app.addEventListener("change", e => {
+  if (e.target.id === "plsel" && e.target.value) { const p = ui.playlists.find(x => x.id === e.target.value); lobby.playlist = { id: p.id, name: p.name }; saveLobby(); render(); }
+  if (e.target.id === "goal") { lobby.goal = +e.target.value; saveLobby(); }
+});
+$app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "pname") addPlayer(); });
+
+/* ---------- Start ---------- */
+(async function init() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("cid") && /^[0-9a-f]{32}$/i.test(q.get("cid"))) LS.set("cid", q.get("cid"));
+  if (q.get("pl")) LS.set("pendingPl", q.get("pl"));
+  if (q.get("error")) ui.error = "Spotify-Anmeldung abgebrochen (" + q.get("error") + ").";
+  if (q.get("code")) {
+    const pk = LS.get("pkce", null);
+    if (pk && pk.state === q.get("state")) {
+      try { await tokenRequest({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: REDIRECT, code_verifier: pk.verifier }); }
+      catch (e) { ui.error = e.message; }
+    } else ui.error = "Anmeldung konnte nicht zugeordnet werden – bitte nochmals versuchen.";
+    LS.del("pkce");
+  }
+  if (location.search) history.replaceState(null, "", location.pathname);
+  render();
+  const pend = LS.get("pendingPl", null);
+  if (pend && LS.get("tok", null)) { LS.del("pendingPl"); await choosePlaylist(pend); }
+})();
+</script>
+</body>
+</html>
