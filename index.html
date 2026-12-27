@@ -309,7 +309,8 @@ function publicState() {
   return { theme: LS.get("theme", "nacht"), mode: game.mode, goal: game.goal, phase: game.phase, started: game.started !== false, turn: game.turn, deck: game.deck.length, playing: ui.playing,
     players: game.players.map(p => ({ name: p.name, cards: p.cards.map(slim) })),
     choice: rev ? game.choice : null, ok: rev && game.choice != null ? isCorrect() : null,
-    current: rev ? { ...slim(game.current), img: game.current.img } : null };
+    current: rev ? { ...slim(game.current), img: game.current.img }
+      : game.phase === "place" ? { title: game.current.title, artist: game.current.artist } : null };
 }
 function broadcast() {
   if (guest || !net.conns.length) return;
@@ -414,7 +415,7 @@ function viewGuest() {
   if (me == null) return `${head}${gHeader()}<div class="panel"><h2>Wer bist du?</h2>
     ${gs.players.map((p, i) => `<button class="primary" data-act="g-me" data-i="${i}">${esc(p.name)}</button>`).join("")}
     <p class="dim">Dein Name fehlt? Der DJ muss dich beim Spielstart eintragen.</p></div>`;
-  const my = gs.players[me], active = gs.phase === "place" || (gs.phase === "reveal" && gs.choice != null);
+  const my = gs.players[me], active = gs.phase === "name" || gs.phase === "place" || (gs.phase === "reveal" && gs.choice != null);
   const bar = `<div class="scores">${gs.players.map((p, i) =>
     `<span class="score ${active && i === gs.turn ? "active" : ""} ${i === me ? "me" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
   const myRow = `<div class="panel"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline">${my.cards.map(c => cardHtml(c)).join("") || `<span class="dim">Noch keine Karte.</span>`}</div></div>`;
@@ -427,16 +428,22 @@ function viewGuest() {
     <p class="dim">Der DJ startet es.</p></div>${myRow}`;
   if (gs.phase === "guess") return `${gHeader()}${bar}<div class="panel now"><div class="disc ${gs.playing ? "spin" : ""}"></div><h2>Wer weiss es?</h2>
     <p class="dim">Schnapp dir das Mikrofon, wenn du das Lied weisst. Noch ${gs.deck} Lieder im Stapel.</p></div>${myRow}`;
-  if (gs.phase === "place") {
+  if (gs.phase === "name") {
     const who = gs.players[gs.turn];
-    if (gs.turn !== me) return `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} hat das Mikrofon</h2><p class="dim">${esc(who.name)} sagt das Lied und ordnet es ein.</p></div>${myRow}`;
+    return gs.turn === me
+      ? `${gHeader()}${bar}<div class="panel now"><h2>Du hast das Mikrofon!</h2><p>Sag laut, wie das Lied heisst.</p><p class="dim">Der DJ prüft es. Danach ordnest du hier das Jahr ein.</p></div>${myRow}`
+      : `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} hat das Mikrofon</h2><p class="dim">${esc(who.name)} sagt, wie das Lied heisst.</p></div>${myRow}`;
+  }
+  if (gs.phase === "place") {
+    const who = gs.players[gs.turn], song = gs.current ? `<b>${esc(gs.current.title)}</b> – ${esc(gs.current.artist)}` : "";
+    if (gs.turn !== me) return `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} ordnet ein</h2><p class="dim">${song}<br>Richtig gesagt! Jetzt kommt das Jahr.</p></div>${myRow}`;
     if (!my.cards.length) gChoice = 0;
     let tl = "";
     for (let i = 0; i <= my.cards.length; i++) {
       tl += `<button class="slot ${gChoice === i ? "sel" : ""}" data-act="g-slot" data-i="${i}">${gChoice === i ? "▶ " : ""}${slotLabel(my.cards, i)}</button>`;
       if (i < my.cards.length) tl += cardHtml(my.cards[i]);
     }
-    return `${gHeader()}${bar}<div class="panel now"><h2>Du hast das Mikrofon!</h2><p class="dim">Sag das Lied laut und ordne es dann ein: Wann erschien es?</p></div>
+    return `${gHeader()}${bar}<div class="panel now"><h2>Richtig gesagt!</h2><p class="dim">${song}<br>In welches Jahr gehört das Lied?</p></div>
       <div class="panel"><h2>Deine Reihe</h2><div class="timeline">${tl}</div>
       <button class="primary" data-act="g-confirm" ${gChoice == null ? "disabled" : ""}>Festlegen &amp; aufdecken</button></div>`;
   }
@@ -444,7 +451,7 @@ function viewGuest() {
   return `${gHeader()}${bar}<div class="panel reveal">${c.img ? `<img src="${esc(c.img)}" alt="">` : ""}
     <div class="big">${c.year}</div><div class="t"><b>${esc(c.title)}</b></div><div class="dim">${esc(c.artist)}</div>
     ${gs.ok == null ? `<p class="dim">Niemand hat es gewusst.</p>`
-      : `<div class="verdict ${gs.ok ? "ok" : "bad"}">${gs.ok ? "✓ " + esc(who.name) + " hat das Jahr richtig eingeordnet" : "✗ " + esc(who.name) + " hat falsch eingeordnet"}</div>`}
+      : `<div class="verdict ${gs.ok ? "ok" : "bad"}">${gs.ok ? "✓ Richtig – Karte für " + esc(who.name) : "✗ " + esc(who.name) + " hat falsch eingeordnet"}</div>`}
     <p class="dim">Der DJ startet das nächste Lied.</p></div>${myRow}`;
 }
 function roomBox() {
@@ -515,12 +522,12 @@ function viewLobby() {
       ? `<li>Ein Lied läuft – wer dran ist, tippt, <b>wo es zeitlich in die eigene Reihe gehört</b>.</li>
     <li>Richtig = Karte behalten. Wer zuerst genug Karten hat, gewinnt.</li>`
       : `<li>Ein Lied läuft für alle. <b>Wer es weiss, schnappt sich das Mikrofon</b> und sagt die Lösung.</li>
-    <li>Am Handy die Person antippen. Sie ordnet das Lied <b>zeitlich in ihre Reihe</b> ein.</li>
-    <li>Lied richtig gesagt und Jahr richtig eingeordnet = Karte behalten. Wer zuerst genug Karten hat, gewinnt.</li>`}</ol></div>`;
+    <li>Am DJ-Handy die Person antippen und prüfen: <b>Zuerst den Namen vom Lied</b> sagen.</li>
+    <li>Stimmt der Name, ordnet sie das Lied <b>nach Jahr in ihre Reihe</b> ein. Stimmt auch das, gibt es die Karte.</li>`}</ol></div>`;
 }
 function scoreBar() {
   return `<div class="scores">${game.players.map((p, i) =>
-    `<span class="score ${i === game.turn && (game.mode === "buzz" ? game.phase === "place" || (game.phase === "reveal" && game.choice != null) : game.phase !== "over") ? "active" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
+    `<span class="score ${i === game.turn && (game.mode === "buzz" ? game.phase === "name" || game.phase === "place" || (game.phase === "reveal" && game.choice != null) : game.phase !== "over") ? "active" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
 }
 function deviceBox() {
   if (!ui.devices) return "";
@@ -547,24 +554,30 @@ function viewGuess() {
   }
   return `${scoreBar()}${errBox()}${deviceBox()}
   <div class="panel now"><div class="disc ${ui.playing ? "spin" : ""}"></div>
-    <h2>${esc(p.name)} ${buzz ? "hat das Mikrofon" : "ist dran"}</h2><p class="dim">${buzz ? "Lied sagen, dann einordnen: Wann erschien es?" : `Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.`}</p>
+    <h2>${esc(p.name)} ${buzz ? "ordnet ein" : "ist dran"}</h2><p class="dim">${buzz ? `<b>${esc(game.current.title)}</b> – ${esc(game.current.artist)}<br>In welches Jahr gehört das Lied?` : `Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.`}</p>
     <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div></div>
   <div class="panel"><h2>Reihe von ${esc(p.name)}</h2><div class="timeline">${tl}</div>
     <button class="primary" data-act="confirm" ${game.choice == null ? "disabled" : ""}>Festlegen &amp; aufdecken</button></div>
-  ${buzz ? `<button data-act="ungrab">Falsche Person? Zurück</button>` : `<div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>`}`;
+  ${buzz ? "" : `<div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>`}`;
 }
 function viewReveal() {
   const p = game.players[game.turn], c = game.current, ok = isCorrect();
   return `${scoreBar()}${errBox()}
   <div class="panel reveal">${c.img ? `<img src="${esc(c.img)}" alt="">` : ""}
     <div class="big">${c.year}</div><div class="t"><b>${esc(c.title)}</b></div><div class="dim">${esc(c.artist)}</div>
-    <div class="verdict ${ok ? "ok" : "bad"}">${ok ? (game.mode === "buzz" ? "✓ Jahr richtig eingeordnet" : "✓ Richtig – Karte für " + esc(p.name)) : "✗ Falsch eingeordnet – keine Karte"}</div>
+    <div class="verdict ${ok ? "ok" : "bad"}">${ok ? "✓ Richtig – Karte für " + esc(p.name) : "✗ Falsch eingeordnet – keine Karte"}</div>
     <p class="dim">Getippt: ${slotLabel(p.cards, game.choice)}</p>
-    ${game.mode === "buzz" && ok
-      ? `<button class="primary" data-act="next">Lied richtig gesagt – Karte für ${esc(p.name)}</button>
-         <button data-act="next-nocard">Lied falsch gesagt – keine Karte</button>`
-      : `<button class="primary" data-act="next">Weiter</button>`}
+    <button class="primary" data-act="next">Weiter</button>
     <button data-act="fix-year">Jahr stimmt nicht? Korrigieren</button></div>`;
+}
+function viewName() {
+  const p = game.players[game.turn], c = game.current;
+  return `${scoreBar()}${errBox()}
+  <div class="panel now"><h2>${esc(p.name)} hat das Mikrofon</h2><p class="dim">Zuerst das Lied laut sagen. Stimmt es?</p>
+    <div class="t" style="font-size:1.5rem"><b>${esc(c.title)}</b></div><div>${esc(c.artist)}</div>
+    <button class="primary" data-act="name-ok">Richtig gesagt – weiter zum Jahr</button>
+    <button data-act="name-no">Falsch gesagt – keine Karte</button></div>
+  <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="ungrab">Falsche Person? Zurück</button></div>`;
 }
 function viewReady() {
   const who = game.mode === "buzz" ? "" : `<p>Als Nächstes ist <b>${esc(game.players[game.turn].name)}</b> dran.</p>`;
@@ -609,7 +622,7 @@ function render() {
   else if (!game || showLobby) html = viewLobby();
   else if (game.phase === "over") html = viewOver();
   else if (game.phase === "guess" && game.started === false) html = viewReady();
-  else if (game.mode === "buzz") html = game.phase === "guess" ? viewBuzzGuess() : game.phase === "place" ? viewGuess() : game.choice == null ? viewBuzzReveal() : viewReveal();
+  else if (game.mode === "buzz") html = game.phase === "guess" ? viewBuzzGuess() : game.phase === "name" ? viewName() : game.phase === "place" ? viewGuess() : game.choice == null ? viewBuzzReveal() : viewReveal();
   else html = game.phase === "guess" ? viewGuess() : viewReveal();
   $app.innerHTML = html;
   broadcast();
@@ -660,7 +673,9 @@ const actions = {
   award: el => award(+el.dataset.i),
   next: () => finishTurn(true),
   "next-nocard": () => finishTurn(false),
-  grab: el => { game.turn = +el.dataset.i; game.choice = game.players[game.turn].cards.length ? null : 0; game.phase = "place"; saveGame(); render(); },
+  grab: el => { game.turn = +el.dataset.i; game.choice = null; game.phase = "name"; saveGame(); render(); },
+  "name-ok": () => { game.choice = game.players[game.turn].cards.length ? null : 0; game.phase = "place"; saveGame(); render(); },
+  "name-no": () => award(-1),
   ungrab: () => { game.choice = null; game.phase = "guess"; saveGame(); render(); },
   "fix-year": fixYear,
   pause: togglePause,

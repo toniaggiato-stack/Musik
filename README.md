@@ -3,8 +3,8 @@
 Musikquiz für die Familie mit der **eigenen Spotify-Playlist**. Zwei Spielarten:
 
 - **Buzzer** (Standard): Ein Lied läuft für alle. Wer es weiss, schnappt sich das Mikrofon und sagt
-  das Lied. Am Handy wird die Person angetippt, sie ordnet das Lied zeitlich in ihre Reihe ein.
-  Lied richtig gesagt und Jahr richtig eingeordnet = Karte behalten. Keine feste Reihenfolge.
+  zuerst den Namen vom Lied. Der DJ tippt die Person an und prüft den Namen. Stimmt er, ordnet sie
+  das Lied nach Jahr in ihre Reihe ein. Stimmt auch das, behält sie die Karte. Keine feste Reihenfolge.
 - **Zeitleiste**: Reihum ordnet man das Lied zeitlich in die eigene Reihe ein. Richtig = Karte behalten.
 
 Wer zuerst genug Karten hat (z. B. 8), gewinnt.
