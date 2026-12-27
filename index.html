@@ -85,7 +85,7 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.f
 
 let ui = { error: "", busy: "", playlists: null, devices: null, playing: false };
 let game = LS.get("game", null);
-let lobby = LS.get("lobby", { players: [], goal: 10, playlist: null });
+let lobby = LS.get("lobby", { players: [], goal: 8, playlist: null });
 const saveGame = () => game ? LS.set("game", game) : LS.del("game");
 const saveLobby = () => LS.set("lobby", lobby);
 
@@ -207,9 +207,9 @@ async function startGame() {
   try {
     const tracks = shuffle(await loadTracks(lobby.playlist.id));
     const mode = lobby.mode === "line" ? "line" : "buzz";
-    const need = mode === "line" ? lobby.players.length * 2 + 1 : 5;
+    const need = lobby.players.length * 2 + 1;
     if (tracks.length < need) throw new Error(`Die Playlist hat nur ${tracks.length} spielbare Lieder – mindestens ${need} nötig (besser 50+).`);
-    game = { mode, goal: lobby.goal, players: lobby.players.map(n => ({ name: n, cards: mode === "line" ? [tracks.pop()] : [] })),
+    game = { mode, goal: lobby.goal, players: lobby.players.map(n => ({ name: n, cards: [tracks.pop()] })),
       deck: tracks, turn: 0, current: null, phase: "guess", choice: null, deviceId: null };
     nextSong(false);
   } catch (e) { ui.error = e.message; }
@@ -227,11 +227,11 @@ function isCorrect() {
   return (i === 0 || cards[i - 1].year <= y) && (i === cards.length || y <= cards[i].year);
 }
 function confirmChoice() { game.phase = "reveal"; saveGame(); render(); }
-function finishTurn() {
+function finishTurn(keep = true) {
   const p = game.players[game.turn];
-  if (isCorrect()) p.cards.splice(game.choice, 0, game.current);
+  if (keep && isCorrect()) p.cards.splice(game.choice, 0, game.current);
   if (p.cards.length >= game.goal) { game.phase = "over"; game.winner = game.turn; game.current = null; }
-  else nextSong(true);
+  else nextSong(game.mode !== "buzz");
   saveGame(); render();
   if (game.phase === "over") api("/me/player/pause", { method: "PUT" }).catch(() => {});
   else startCurrent();
@@ -292,9 +292,9 @@ function viewLobby() {
     <div>${lobby.players.map((n, i) => `<span class="chip">${esc(n)}<button data-act="del-player" data-i="${i}" aria-label="entfernen">×</button></span>`).join("") || `<span class="dim">Noch niemand eingetragen.</span>`}</div>
     <div class="row" style="margin-top:8px"><input id="pname" placeholder="Name" maxlength="20" enterkeyhint="done"><button class="small fix" data-act="add-player">Hinzufügen</button></div>
     <label>Spielart
-      <select id="mode"><option value="buzz" ${lobby.mode !== "line" ? "selected" : ""}>Buzzer – wer es zuerst weiss</option>
+      <select id="mode"><option value="buzz" ${lobby.mode !== "line" ? "selected" : ""}>Buzzer – wer es weiss, ordnet ein</option>
         <option value="line" ${lobby.mode === "line" ? "selected" : ""}>Zeitleiste – reihum ins Jahr einordnen</option></select></label>
-    <label>Punkte zum Sieg
+    <label>Karten zum Sieg
       <select id="goal">${[5, 8, 10, 12, 15].map(n => `<option ${lobby.goal === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
   </div>
   <button class="primary" data-act="start" ${ui.busy ? "disabled" : ""}>${ui.busy ? esc(ui.busy) : "Spiel starten"}</button>
@@ -306,11 +306,12 @@ function viewLobby() {
       ? `<li>Ein Lied läuft – wer dran ist, tippt, <b>wo es zeitlich in die eigene Reihe gehört</b>.</li>
     <li>Richtig = Karte behalten. Wer zuerst genug Karten hat, gewinnt.</li>`
       : `<li>Ein Lied läuft für alle. <b>Wer es weiss, schnappt sich das Mikrofon</b> und sagt die Lösung.</li>
-    <li>«Aufdecken» tippen, dann antippen, wer richtig lag. Wer zuerst genug Punkte hat, gewinnt.</li>`}</ol></div>`;
+    <li>Am Handy die Person antippen. Sie ordnet das Lied <b>zeitlich in ihre Reihe</b> ein.</li>
+    <li>Lied richtig gesagt und Jahr richtig eingeordnet = Karte behalten. Wer zuerst genug Karten hat, gewinnt.</li>`}</ol></div>`;
 }
 function scoreBar() {
   return `<div class="scores">${game.players.map((p, i) =>
-    `<span class="score ${i === game.turn && game.phase !== "over" && game.mode !== "buzz" ? "active" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
+    `<span class="score ${i === game.turn && (game.mode === "buzz" ? game.phase === "place" || (game.phase === "reveal" && game.choice != null) : game.phase !== "over") ? "active" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
 }
 function deviceBox() {
   if (!ui.devices) return "";
@@ -329,7 +330,7 @@ function slotLabel(cards, i) {
   return cards[i - 1].year === cards[i].year ? `auch ${cards[i].year}` : `zwischen ${cards[i - 1].year} und ${cards[i].year}`;
 }
 function viewGuess() {
-  const p = game.players[game.turn], cards = p.cards;
+  const p = game.players[game.turn], cards = p.cards, buzz = game.mode === "buzz";
   let tl = "";
   for (let i = 0; i <= cards.length; i++) {
     tl += `<button class="slot ${game.choice === i ? "sel" : ""}" data-act="slot" data-i="${i}">${game.choice === i ? "▶ " : ""}${slotLabel(cards, i)}</button>`;
@@ -337,28 +338,33 @@ function viewGuess() {
   }
   return `${scoreBar()}${errBox()}${deviceBox()}
   <div class="panel now"><div class="disc ${ui.playing ? "spin" : ""}"></div>
-    <h2>${esc(p.name)} ist dran</h2><p class="dim">Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.</p>
+    <h2>${esc(p.name)} ${buzz ? "hat das Mikrofon" : "ist dran"}</h2><p class="dim">${buzz ? "Lied sagen, dann einordnen: Wann erschien es?" : `Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.`}</p>
     <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div></div>
   <div class="panel"><h2>Reihe von ${esc(p.name)}</h2><div class="timeline">${tl}</div>
     <button class="primary" data-act="confirm" ${game.choice == null ? "disabled" : ""}>Festlegen &amp; aufdecken</button></div>
-  <div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>`;
+  ${buzz ? `<button data-act="ungrab">Falsche Person? Zurück</button>` : `<div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>`}`;
 }
 function viewReveal() {
   const p = game.players[game.turn], c = game.current, ok = isCorrect();
   return `${scoreBar()}${errBox()}
   <div class="panel reveal">${c.img ? `<img src="${esc(c.img)}" alt="">` : ""}
     <div class="big">${c.year}</div><div class="t"><b>${esc(c.title)}</b></div><div class="dim">${esc(c.artist)}</div>
-    <div class="verdict ${ok ? "ok" : "bad"}">${ok ? "✓ Richtig – Karte für " + esc(p.name) : "✗ Falsch – keine Karte"}</div>
+    <div class="verdict ${ok ? "ok" : "bad"}">${ok ? (game.mode === "buzz" ? "✓ Jahr richtig eingeordnet" : "✓ Richtig – Karte für " + esc(p.name)) : "✗ Falsch eingeordnet – keine Karte"}</div>
     <p class="dim">Getippt: ${slotLabel(p.cards, game.choice)}</p>
-    <button class="primary" data-act="next">Weiter</button>
+    ${game.mode === "buzz" && ok
+      ? `<button class="primary" data-act="next">Lied richtig gesagt – Karte für ${esc(p.name)}</button>
+         <button data-act="next-nocard">Lied falsch gesagt – keine Karte</button>`
+      : `<button class="primary" data-act="next">Weiter</button>`}
     <button data-act="fix-year">Jahr stimmt nicht? Korrigieren</button></div>`;
 }
 function viewBuzzGuess() {
   return `${scoreBar()}${errBox()}${deviceBox()}
   <div class="panel now"><div class="disc ${ui.playing ? "spin" : ""}"></div>
-    <h2>Wer weiss es?</h2><p class="dim">Mikrofon schnappen und Lösung sagen. Noch ${game.deck.length} Lieder im Stapel.</p>
-    <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div>
-    <button class="primary" data-act="reveal">Aufdecken</button></div>
+    <h2>Wer weiss es?</h2><p class="dim">Mikrofon schnappen und Lied sagen. Noch ${game.deck.length} Lieder im Stapel.</p>
+    <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div></div>
+  <div class="panel"><h2>Wer hat das Mikrofon?</h2>
+    ${game.players.map((p, i) => `<button class="primary" data-act="grab" data-i="${i}">${esc(p.name)}</button>`).join("")}
+    <button data-act="reveal">Niemand weiss es – aufdecken</button></div>
   <div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>`;
 }
 function viewBuzzReveal() {
@@ -366,16 +372,14 @@ function viewBuzzReveal() {
   return `${scoreBar()}${errBox()}
   <div class="panel reveal">${c.img ? `<img src="${esc(c.img)}" alt="">` : ""}
     <div class="t" style="font-size:1.4rem"><b>${esc(c.title)}</b></div><div>${esc(c.artist)}</div><div class="dim">${c.year}</div></div>
-  <div class="panel"><h2>Wer hat es gewusst?</h2>
-    ${game.players.map((p, i) => `<button class="primary" data-act="award" data-i="${i}">${esc(p.name)}</button>`).join("")}
-    <button data-act="award" data-i="-1">Niemand</button></div>`;
+  <button class="primary" data-act="award" data-i="-1">Nächstes Lied</button>`;
 }
 function viewOver() {
   const rank = game.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.cards.length - a.cards.length);
   return `${head}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
-    ${rank.map(p => `<p>${esc(p.name)}: <b>${p.cards.length}</b> ${game.mode === "buzz" ? (p.cards.length === 1 ? "Punkt" : "Punkte") : (p.cards.length === 1 ? "Karte" : "Karten")}</p>`).join("")}
+    ${rank.map(p => `<p>${esc(p.name)}: <b>${p.cards.length}</b> ${p.cards.length === 1 ? "Karte" : "Karten"}</p>`).join("")}
     <button class="primary" data-act="quit">Neues Spiel</button></div>
-  <div class="panel"><h2>Lieder von ${esc(rank[0].name)}</h2><div class="timeline">${rank[0].cards.map(c => cardHtml(c)).join("")}</div></div>`;
+  <div class="panel"><h2>Reihe von ${esc(rank[0].name)}</h2><div class="timeline">${rank[0].cards.map(c => cardHtml(c)).join("")}</div></div>`;
 }
 let showLobby = !game;
 function render() {
@@ -384,7 +388,7 @@ function render() {
   else if (!LS.get("tok", null)) html = viewLogin();
   else if (!game || showLobby) html = viewLobby();
   else if (game.phase === "over") html = viewOver();
-  else if (game.mode === "buzz") html = game.phase === "guess" ? viewBuzzGuess() : viewBuzzReveal();
+  else if (game.mode === "buzz") html = game.phase === "guess" ? viewBuzzGuess() : game.phase === "place" ? viewGuess() : game.choice == null ? viewBuzzReveal() : viewReveal();
   else html = game.phase === "guess" ? viewGuess() : viewReveal();
   $app.innerHTML = html;
 }
@@ -421,7 +425,10 @@ const actions = {
   confirm: confirmChoice,
   reveal: confirmChoice,
   award: el => award(+el.dataset.i),
-  next: finishTurn,
+  next: () => finishTurn(true),
+  "next-nocard": () => finishTurn(false),
+  grab: el => { game.turn = +el.dataset.i; game.choice = null; game.phase = "place"; saveGame(); render(); },
+  ungrab: () => { game.choice = null; game.phase = "guess"; saveGame(); render(); },
   "fix-year": fixYear,
   pause: togglePause,
   replay: startCurrent,

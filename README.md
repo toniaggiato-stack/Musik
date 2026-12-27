@@ -3,10 +3,11 @@
 Musikquiz für die Familie mit der **eigenen Spotify-Playlist**. Zwei Spielarten:
 
 - **Buzzer** (Standard): Ein Lied läuft für alle. Wer es weiss, schnappt sich das Mikrofon und sagt
-  die Lösung. Nach dem Aufdecken wird angetippt, wer richtig lag. Keine feste Reihenfolge.
+  das Lied. Am Handy wird die Person angetippt, sie ordnet das Lied zeitlich in ihre Reihe ein.
+  Lied richtig gesagt und Jahr richtig eingeordnet = Karte behalten. Keine feste Reihenfolge.
 - **Zeitleiste**: Reihum ordnet man das Lied zeitlich in die eigene Reihe ein. Richtig = Karte behalten.
 
-Wer zuerst genug Punkte bzw. Karten hat, gewinnt.
+Wer zuerst genug Karten hat (z. B. 8), gewinnt.
 
 Die ganze App ist eine einzige Datei (`index.html`) und braucht keinen Server.
 
