@@ -203,7 +203,12 @@ async function loadDevices() { const j = await api("/me/player/devices"); return
 async function playTrack(track) {
   const dev = game.deviceId ? "?device_id=" + encodeURIComponent(game.deviceId) : "";
   await api("/me/player/play" + dev, { method: "PUT", body: { uris: [track.uri], position_ms: 0 } });
-  ui.playing = true;
+  ui.playing = true; game.started = true; saveGame();
+}
+function stopMusic() {
+  ui.playing = false;
+  const dev = game && game.deviceId ? "?device_id=" + encodeURIComponent(game.deviceId) : "";
+  api("/me/player/pause" + dev, { method: "PUT" }).catch(() => {});
 }
 async function startCurrent() {
   ui.error = "";
@@ -245,13 +250,13 @@ async function startGame() {
     if (!lobby.room) { lobby.room = newRoomCode(); saveLobby(); }
   } catch (e) { ui.error = e.message; }
   ui.busy = ""; saveGame(); render();
-  if (game?.current) startCurrent();
+  if (game?.current) render();
 }
 function nextSong(advance) {
   if (advance) game.turn = (game.turn + 1) % game.players.length;
   game.current = game.deck.pop() || null;
   game.phase = game.current ? "guess" : "over";
-  game.choice = null;
+  game.choice = null; game.started = false;
 }
 function isCorrect() {
   const cards = game.players[game.turn].cards, i = game.choice, y = game.current.year;
@@ -265,7 +270,7 @@ function finishTurn(keep = true) {
   else nextSong(game.mode !== "buzz");
   saveGame(); render();
   if (game.phase === "over") api("/me/player/pause", { method: "PUT" }).catch(() => {});
-  else startCurrent();
+  else { stopMusic(); render(); }
 }
 function award(i) {
   if (i >= 0) game.players[i].cards.push(game.current);
@@ -273,7 +278,7 @@ function award(i) {
   else nextSong(false);
   saveGame(); render();
   if (game.phase === "over") api("/me/player/pause", { method: "PUT" }).catch(() => {});
-  else startCurrent();
+  else { stopMusic(); render(); }
 }
 function fixYear() {
   const v = parseInt(prompt("Richtiges Erscheinungsjahr:", game.current.year), 10);
@@ -282,7 +287,7 @@ function fixYear() {
   const f = LS.get("years", {}); f[game.current.id] = v; LS.set("years", f);
   saveGame(); render();
 }
-function skipSong() { nextSong(false); saveGame(); render(); if (game.current) startCurrent(); }
+function skipSong() { nextSong(false); saveGame(); stopMusic(); render(); }
 
 
 /* ---------- Mehrere Handys: das DJ-Handy ist die Zentrale, Mitspieler verbinden sich direkt damit (PeerJS/WebRTC) ---------- */
@@ -301,7 +306,7 @@ function publicState() {
   if (!game || showLobby) return { none: true, theme: LS.get("theme", "nacht") };
   const rev = game.phase === "reveal" && game.current;
   const slim = c => ({ title: c.title, artist: c.artist, year: c.year });
-  return { theme: LS.get("theme", "nacht"), mode: game.mode, goal: game.goal, phase: game.phase, turn: game.turn, deck: game.deck.length, playing: ui.playing,
+  return { theme: LS.get("theme", "nacht"), mode: game.mode, goal: game.goal, phase: game.phase, started: game.started !== false, turn: game.turn, deck: game.deck.length, playing: ui.playing,
     players: game.players.map(p => ({ name: p.name, cards: p.cards.map(slim) })),
     choice: rev ? game.choice : null, ok: rev && game.choice != null ? isCorrect() : null,
     current: rev ? { ...slim(game.current), img: game.current.img } : null };
@@ -418,6 +423,8 @@ function viewGuest() {
     return `${gHeader()}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
       ${rank.map(p => `<p>${esc(p.name)}: <b>${p.cards.length}</b> ${p.cards.length === 1 ? "Karte" : "Karten"}</p>`).join("")}</div>${myRow}`;
   }
+  if (gs.phase === "guess" && gs.started === false) return `${gHeader()}${bar}<div class="panel now"><div class="disc"></div><h2>Gleich kommt das nächste Lied</h2>
+    <p class="dim">Der DJ startet es.</p></div>${myRow}`;
   if (gs.phase === "guess") return `${gHeader()}${bar}<div class="panel now"><div class="disc ${gs.playing ? "spin" : ""}"></div><h2>Wer weiss es?</h2>
     <p class="dim">Schnapp dir das Mikrofon, wenn du das Lied weisst. Noch ${gs.deck} Lieder im Stapel.</p></div>${myRow}`;
   if (gs.phase === "place") {
@@ -559,6 +566,15 @@ function viewReveal() {
       : `<button class="primary" data-act="next">Weiter</button>`}
     <button data-act="fix-year">Jahr stimmt nicht? Korrigieren</button></div>`;
 }
+function viewReady() {
+  const who = game.mode === "buzz" ? "" : `<p>Als Nächstes ist <b>${esc(game.players[game.turn].name)}</b> dran.</p>`;
+  return `${scoreBar()}${errBox()}${deviceBox()}
+  <div class="panel now"><div class="disc"></div><h2>Bereit für das nächste Lied?</h2>${who}
+    <p class="dim">Noch ${game.deck.length + 1} Lieder im Stapel.</p>
+    <button class="primary" data-act="replay" style="font-size:1.2rem;padding:18px">▶ Lied abspielen</button></div>
+  <div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>
+  ${game.mode === "buzz" ? roomBox() : ""}`;
+}
 function viewBuzzGuess() {
   return `${scoreBar()}${errBox()}${deviceBox()}
   <div class="panel now"><div class="disc ${ui.playing ? "spin" : ""}"></div>
@@ -592,6 +608,7 @@ function render() {
   else if (!LS.get("tok", null)) html = viewLogin();
   else if (!game || showLobby) html = viewLobby();
   else if (game.phase === "over") html = viewOver();
+  else if (game.phase === "guess" && game.started === false) html = viewReady();
   else if (game.mode === "buzz") html = game.phase === "guess" ? viewBuzzGuess() : game.phase === "place" ? viewGuess() : game.choice == null ? viewBuzzReveal() : viewReveal();
   else html = game.phase === "guess" ? viewGuess() : viewReveal();
   $app.innerHTML = html;
