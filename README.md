@@ -1,7 +1,12 @@
 # Liederjahr
 
-Musikquiz für die Familie mit der **eigenen Spotify-Playlist**: Ein Lied läuft, wer dran ist,
-ordnet es zeitlich in die eigene Reihe ein. Richtig = Karte behalten. Wer zuerst genug Karten hat, gewinnt.
+Musikquiz für die Familie mit der **eigenen Spotify-Playlist**. Zwei Spielarten:
+
+- **Buzzer** (Standard): Ein Lied läuft für alle. Wer es weiss, schnappt sich das Mikrofon und sagt
+  die Lösung. Nach dem Aufdecken wird angetippt, wer richtig lag. Keine feste Reihenfolge.
+- **Zeitleiste**: Reihum ordnet man das Lied zeitlich in die eigene Reihe ein. Richtig = Karte behalten.
+
+Wer zuerst genug Punkte bzw. Karten hat, gewinnt.
 
 Die ganze App ist eine einzige Datei (`index.html`) und braucht keinen Server.
 
