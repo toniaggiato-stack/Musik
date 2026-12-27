@@ -21,7 +21,18 @@ Die ganze App ist eine einzige Datei (`index.html`) und braucht keinen Server.
 3. **Client ID** aus dem Dashboard kopieren und in der App einfügen.
 4. *Mit Spotify verbinden* → Playlist wählen → Spieler eintragen → *Spiel starten*.
 
-## Mit der Familie teilen
+## Mit mehreren Handys spielen
+
+- Ein Handy ist der **DJ**: Es ist mit Spotify verbunden, steuert die Musik und spielt selbst mit.
+- Der DJ tippt auf **«Link für Mitspieler schicken»**. Mitspieler öffnen den Link (oder geben den
+  Raum-Code ein), wählen ihren Namen und bekommen einen eigenen Buzzer und ihre eigene Reihe.
+- Mitspieler brauchen **kein Spotify** und müssen nicht im Spotify-Dashboard eingetragen sein.
+- Wer kein eigenes Handy hat, spielt über das DJ-Handy mit (der DJ tippt den Namen an).
+- Die Handys verbinden sich direkt miteinander (WebRTC über die Bibliothek
+  [PeerJS](https://peerjs.com), MIT-Lizenz, liegt als `peerjs.min.js` bei). Für den Verbindungsaufbau
+  wird der öffentliche PeerJS-Vermittlungsserver genutzt. Das DJ-Handy muss Liederjahr geöffnet lassen.
+
+## Selber ein Spiel leiten
 
 - In der App auf **«Link an Familie schicken»** tippen – der Link enthält Client ID und Playlist.
 - Jede Person, die selbst ein Spiel leitet, muss im Spotify-Dashboard unter *User Management*

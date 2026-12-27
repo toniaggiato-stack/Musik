@@ -64,10 +64,20 @@
   .verdict.bad { background: rgba(239,100,97,.2); color: var(--bad); }
   .list button { text-align: left; font-weight: 500; }
   a { color: var(--accent); }
+  .buzzer { width: 230px; height: 230px; border-radius: 50%; margin: 14px auto; display: block; font-size: 1.6rem;
+    font-weight: 800; background: var(--accent); color: #14213d; box-shadow: 0 10px 0 #b86f00; }
+  .buzzer:active { transform: translateY(6px); box-shadow: 0 4px 0 #b86f00; }
+  .buzzer:disabled { background: var(--panel2); color: var(--dim); box-shadow: none; opacity: 1; }
+  .score.me { outline: 2px solid var(--ink); }
+  .netline { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); margin-right: 6px; }
+  .dot.on { background: var(--ok); }
+  .code { font-size: 1.6rem; font-weight: 800; letter-spacing: 4px; color: var(--accent); }
 </style>
 </head>
 <body>
 <main id="app"></main>
+<script src="peerjs.min.js"></script>
 <script>
 "use strict";
 /* ---------- Speicher & Helfer ---------- */
@@ -212,6 +222,7 @@ async function startGame() {
     game = { mode, goal: lobby.goal, players: lobby.players.map(n => ({ name: n, cards: mode === "line" ? [tracks.pop()] : [] })),
       deck: tracks, turn: 0, current: null, phase: "guess", choice: null, deviceId: null };
     nextSong(false);
+    if (!lobby.room) { lobby.room = newRoomCode(); saveLobby(); }
   } catch (e) { ui.error = e.message; }
   ui.busy = ""; saveGame(); render();
   if (game?.current) startCurrent();
@@ -253,6 +264,171 @@ function fixYear() {
 }
 function skipSong() { nextSong(false); saveGame(); render(); if (game.current) startCurrent(); }
 
+
+/* ---------- Mehrere Handys: das DJ-Handy ist die Zentrale, Mitspieler verbinden sich direkt damit (PeerJS/WebRTC) ---------- */
+const PEER_PREFIX = "liederjahr-v1-";
+const peerOpts = () => LS.get("peerOpts", {});          // leer = öffentlicher PeerJS-Vermittlungsserver
+const newNet = () => ({ peer: null, conns: [], conn: null, connAt: 0, code: null, status: "off", last: 0, tries: 0 });
+let net = newNet();
+let guest = LS.get("guest", null);                       // auf Mitspieler-Handys: { code, me, name }
+let gs = null, gsJson = "", gChoice = null, gBuzzed = false;
+const saveGuest = () => guest ? LS.set("guest", guest) : LS.del("guest");
+const cleanCode = t => String(t || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+function newRoomCode() { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return Array.from(crypto.getRandomValues(new Uint8Array(4)), x => a[x % a.length]).join(""); }
+function netStop() { try { net.peer && net.peer.destroy(); } catch {} net = newNet(); }
+
+function publicState() {
+  if (!game || showLobby) return { none: true };
+  const rev = game.phase === "reveal" && game.current;
+  const slim = c => ({ title: c.title, artist: c.artist, year: c.year });
+  return { mode: game.mode, goal: game.goal, phase: game.phase, turn: game.turn, deck: game.deck.length, playing: ui.playing,
+    players: game.players.map(p => ({ name: p.name, cards: p.cards.map(slim) })),
+    choice: rev ? game.choice : null, ok: rev && game.choice != null ? isCorrect() : null,
+    current: rev ? { ...slim(game.current), img: game.current.img } : null };
+}
+function broadcast() {
+  if (guest || !net.conns.length) return;
+  const m = { t: "state", s: publicState() };
+  for (const c of net.conns) if (c.open) try { c.send(m); } catch {}
+}
+const netChanged = () => (game && !showLobby) || !document.activeElement || document.activeElement.tagName !== "INPUT" ? render() : broadcast();
+function hostStart() {
+  if (guest || !lobby.room || !LS.get("tok", null) || typeof Peer === "undefined") return;
+  if (net.peer && !net.peer.destroyed && net.code === lobby.room) { if (net.peer.disconnected) try { net.peer.reconnect(); } catch {} return; }
+  netStop();
+  net.code = lobby.room; net.status = "connecting";
+  const peer = net.peer = new Peer(PEER_PREFIX + lobby.room, peerOpts());
+  peer.on("open", () => { net.status = "on"; net.tries = 0; netChanged(); });
+  peer.on("connection", c => {
+    c.on("open", () => { net.conns.push(c); netChanged(); });
+    c.on("data", hostHandle);
+    const drop = () => { if (net.conns.includes(c)) { net.conns = net.conns.filter(x => x !== c); netChanged(); } };
+    c.on("close", drop); c.on("error", drop);
+  });
+  peer.on("disconnected", () => setTimeout(() => { if (net.peer === peer && !peer.destroyed) try { peer.reconnect(); } catch {} }, 1500));
+  peer.on("error", e => {
+    if (net.peer !== peer || e.type === "peer-unavailable") return;
+    const tries = net.tries + 1; netStop(); net.tries = tries; net.status = tries > 30 ? "error" : "connecting";
+    netChanged();
+  });
+}
+function hostHandle(d) {
+  if (!d || typeof d !== "object") return;
+  if (d.t === "hello") return broadcast();
+  if (!game || showLobby || game.mode !== "buzz") return;
+  const i = d.i;
+  if (!Number.isInteger(i) || !game.players[i]) return;
+  if (d.t === "buzz" && game.phase === "guess") actions.grab({ dataset: { i } });
+  else if (d.t === "confirm" && game.phase === "place" && game.turn === i && Number.isInteger(d.choice)
+    && d.choice >= 0 && d.choice <= game.players[i].cards.length) { game.choice = d.choice; confirmChoice(); }
+}
+function guestStart() {
+  if (!guest || typeof Peer === "undefined") return;
+  if (net.peer && !net.peer.destroyed) { if (net.peer.disconnected) try { net.peer.reconnect(); } catch {} return guestConnect(); }
+  netStop(); net.status = "connecting";
+  const peer = net.peer = new Peer(peerOpts());
+  peer.on("open", guestConnect);
+  peer.on("disconnected", () => setTimeout(() => { if (net.peer === peer && !peer.destroyed) try { peer.reconnect(); } catch {} }, 1500));
+  peer.on("error", e => {
+    if (net.peer !== peer) return;
+    if (e.type === "peer-unavailable") { net.conn = null; if (net.status !== "waiting") { net.status = "waiting"; render(); } }
+    else { netStop(); net.status = "connecting"; render(); }
+  });
+}
+function guestConnect() {
+  const peer = net.peer;
+  if (!guest || !peer || !peer.open || (net.conn && net.conn.open)) return;
+  if (net.conn && Date.now() - net.connAt < 7000) return;            // laufender Versuch
+  if (net.conn) try { net.conn.close(); } catch {}
+  const c = net.conn = peer.connect(PEER_PREFIX + guest.code, { reliable: true, serialization: "json" });
+  net.connAt = Date.now();
+  c.on("open", () => { net.status = "on"; net.last = Date.now(); c.send({ t: "hello" }); render(); });
+  c.on("data", d => {
+    net.last = Date.now();
+    if (!d || d.t !== "state") return;
+    const j = JSON.stringify(d.s); if (j === gsJson) return;
+    const old = gs; gs = d.s; gsJson = j;
+    if (gs.phase !== "place") gChoice = null;
+    if (gs.phase !== "guess" || !old || old.deck !== gs.deck) gBuzzed = false;
+    render();
+  });
+  c.on("close", () => { if (net.conn === c) { net.conn = null; net.status = "connecting"; render(); } });
+}
+const gSend = m => { if (net.conn && net.conn.open) try { net.conn.send(m); } catch {} };
+setInterval(() => {
+  if (guest) {
+    if (net.conn && net.conn.open && Date.now() - net.last > 12000) { try { net.conn.close(); } catch {} net.conn = null; net.status = "connecting"; render(); }
+    guestStart();
+  } else { hostStart(); broadcast(); }
+}, 3000);
+let wakeLock = null;
+async function keepAwake() {
+  if (!(guest || (game && !showLobby)) || !navigator.wakeLock || (wakeLock && !wakeLock.released)) return;
+  try { wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { keepAwake(); guest ? guestStart() : hostStart(); } });
+
+/* ---------- Ansicht auf Mitspieler-Handys ---------- */
+function gHeader() {
+  const on = net.status === "on";
+  return `<div class="netline dim"><span><span class="dot ${on ? "on" : ""}"></span>Raum <b>${esc(guest.code)}</b> · ${on ? "verbunden" : "verbinde …"}</span>
+    <button class="small" data-act="g-leave">Verlassen</button></div>`;
+}
+function viewGuest() {
+  if (typeof Peer === "undefined") return `${head}<div class="err">Die Verbindung konnte nicht geladen werden. Bitte Seite neu laden.</div>`;
+  if (!gs || net.status !== "on") return `${head}${gHeader()}<div class="panel now"><div class="disc spin"></div>
+    <h2>${net.status === "waiting" ? "Warte auf das DJ-Handy" : "Verbinde mit dem DJ-Handy …"}</h2>
+    <p class="dim">${net.status === "waiting" ? "Der Raum ist noch nicht offen. Der DJ muss Liederjahr geöffnet haben. Stimmt der Code?" : "Das dauert ein paar Sekunden."}</p></div>`;
+  if (gs.none) return `${head}${gHeader()}<div class="panel now"><h2>Gleich geht's los</h2><p class="dim">Der DJ hat noch kein Spiel gestartet.</p></div>`;
+  if (gs.mode !== "buzz") return `${head}${gHeader()}<div class="panel now"><h2>Spielart «Zeitleiste»</h2><p class="dim">Diese Spielart läuft nur auf dem DJ-Handy.</p></div>`;
+  let me = guest.me;
+  if (me != null && (!gs.players[me] || gs.players[me].name !== guest.name)) {
+    me = gs.players.findIndex(p => p.name === guest.name); me = me < 0 ? null : me; guest.me = me; saveGuest();
+  }
+  if (me == null) return `${head}${gHeader()}<div class="panel"><h2>Wer bist du?</h2>
+    ${gs.players.map((p, i) => `<button class="primary" data-act="g-me" data-i="${i}">${esc(p.name)}</button>`).join("")}
+    <p class="dim">Dein Name fehlt? Der DJ muss dich beim Spielstart eintragen.</p></div>`;
+  const my = gs.players[me], active = gs.phase === "place" || (gs.phase === "reveal" && gs.choice != null);
+  const bar = `<div class="scores">${gs.players.map((p, i) =>
+    `<span class="score ${active && i === gs.turn ? "active" : ""} ${i === me ? "me" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
+  const myRow = `<div class="panel"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline">${my.cards.map(c => cardHtml(c)).join("") || `<span class="dim">Noch keine Karte.</span>`}</div></div>`;
+  if (gs.phase === "over") {
+    const rank = gs.players.map(p => p).sort((a, b) => b.cards.length - a.cards.length);
+    return `${gHeader()}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
+      ${rank.map(p => `<p>${esc(p.name)}: <b>${p.cards.length}</b> ${p.cards.length === 1 ? "Karte" : "Karten"}</p>`).join("")}</div>${myRow}`;
+  }
+  if (gs.phase === "guess") return `${gHeader()}${bar}<div class="panel now"><h2>Wer weiss es?</h2>
+    <button class="buzzer" data-act="g-buzz" ${gBuzzed ? "disabled" : ""}>${gBuzzed ? "Gedrückt …" : "Ich weiss es!"}</button>
+    <p class="dim">Erst drücken, wenn du das Lied weisst.</p></div>${myRow}`;
+  if (gs.phase === "place") {
+    const who = gs.players[gs.turn];
+    if (gs.turn !== me) return `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} war schneller</h2><p class="dim">${esc(who.name)} sagt das Lied und ordnet es ein.</p></div>${myRow}`;
+    if (!my.cards.length) gChoice = 0;
+    let tl = "";
+    for (let i = 0; i <= my.cards.length; i++) {
+      tl += `<button class="slot ${gChoice === i ? "sel" : ""}" data-act="g-slot" data-i="${i}">${gChoice === i ? "▶ " : ""}${slotLabel(my.cards, i)}</button>`;
+      if (i < my.cards.length) tl += cardHtml(my.cards[i]);
+    }
+    return `${gHeader()}${bar}<div class="panel now"><h2>Du hast das Mikrofon!</h2><p class="dim">Sag das Lied laut und ordne es dann ein: Wann erschien es?</p></div>
+      <div class="panel"><h2>Deine Reihe</h2><div class="timeline">${tl}</div>
+      <button class="primary" data-act="g-confirm" ${gChoice == null ? "disabled" : ""}>Festlegen &amp; aufdecken</button></div>`;
+  }
+  const c = gs.current, who = gs.players[gs.turn];
+  return `${gHeader()}${bar}<div class="panel reveal">${c.img ? `<img src="${esc(c.img)}" alt="">` : ""}
+    <div class="big">${c.year}</div><div class="t"><b>${esc(c.title)}</b></div><div class="dim">${esc(c.artist)}</div>
+    ${gs.ok == null ? `<p class="dim">Niemand hat es gewusst.</p>`
+      : `<div class="verdict ${gs.ok ? "ok" : "bad"}">${gs.ok ? "✓ " + esc(who.name) + " hat das Jahr richtig eingeordnet" : "✗ " + esc(who.name) + " hat falsch eingeordnet"}</div>`}
+    <p class="dim">Der DJ startet das nächste Lied.</p></div>${myRow}`;
+}
+function roomBox() {
+  if (!lobby.room) return "";
+  const on = net.status === "on";
+  return `<div class="panel"><h2>Mitspieler-Handys</h2>
+    <div class="netline"><span class="code">${esc(lobby.room)}</span><span class="dim"><span class="dot ${on ? "on" : ""}"></span>${on ? net.conns.length + " verbunden" : net.status === "error" ? "keine Verbindung" : "verbinde …"}</span></div>
+    <p class="dim">Mitspieler öffnen den Link auf ihrem Handy und bekommen einen eigenen Buzzer. Sie brauchen kein Spotify.</p>
+    <button data-act="share-room">Link für Mitspieler schicken</button></div>`;
+}
+
 /* ---------- Ansichten ---------- */
 const errBox = () => ui.error ? `<div class="err">${esc(ui.error)}</div>` : "";
 const head = `<h1>Lieder<span>jahr</span></h1>`;
@@ -274,7 +450,10 @@ function viewLogin() {
   return `${head}${errBox()}<div class="panel"><h2>Mit Spotify verbinden</h2>
   <p class="dim">Die Musik läuft danach über deine Spotify-App (Handy, Lautsprecher, TV …).</p>
   <button class="primary" data-act="login">Mit Spotify verbinden</button>
-  <button data-act="reset-cid">Client ID ändern</button></div>`;
+  <button data-act="reset-cid">Client ID ändern</button></div>
+  <div class="panel"><h2>Bei einem Spiel mitmachen</h2>
+  <p class="dim">Du bist Mitspieler? Gib den Raum-Code vom DJ ein. Du brauchst kein Spotify.</p>
+  <div class="row"><input id="jcode" placeholder="Code, z. B. ABCD" maxlength="6" autocapitalize="characters" autocomplete="off"><button class="small fix" data-act="g-join">Mitmachen</button></div></div>`;
 }
 function viewLobby() {
   const pls = ui.playlists;
@@ -298,7 +477,8 @@ function viewLobby() {
       <select id="goal">${[5, 8, 10, 12, 15].map(n => `<option ${lobby.goal === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
   </div>
   <button class="primary" data-act="start" ${ui.busy ? "disabled" : ""}>${ui.busy ? esc(ui.busy) : "Spiel starten"}</button>
-  <button data-act="share">Link an Familie schicken</button>
+  ${roomBox()}
+  <button data-act="share">Link zum selber Leiten schicken (braucht eigenes Spotify)</button>
   <button data-act="logout">Spotify trennen</button>
   <div class="panel"><h2>So geht's</h2><ol>
     <li>Spotify-App öffnen und Handy mit dem Bildschirm nach unten legen bzw. Lautsprecher verbinden.</li>
@@ -365,7 +545,8 @@ function viewBuzzGuess() {
   <div class="panel"><h2>Wer hat das Mikrofon?</h2>
     ${game.players.map((p, i) => `<button class="primary" data-act="grab" data-i="${i}">${esc(p.name)}</button>`).join("")}
     <button data-act="reveal">Niemand weiss es – aufdecken</button></div>
-  <div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>`;
+  <div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>
+  ${roomBox()}`;
 }
 function viewBuzzReveal() {
   const c = game.current;
@@ -384,6 +565,7 @@ function viewOver() {
 let showLobby = !game;
 function render() {
   let html;
+  if (guest) { $app.innerHTML = viewGuest(); return; }
   if (!LS.get("cid", "")) html = viewSetup();
   else if (!LS.get("tok", null)) html = viewLogin();
   else if (!game || showLobby) html = viewLobby();
@@ -391,6 +573,7 @@ function render() {
   else if (game.mode === "buzz") html = game.phase === "guess" ? viewBuzzGuess() : game.phase === "place" ? viewGuess() : game.choice == null ? viewBuzzReveal() : viewReveal();
   else html = game.phase === "guess" ? viewGuess() : viewReveal();
   $app.innerHTML = html;
+  broadcast();
 }
 
 /* ---------- Bedienung ---------- */
@@ -422,6 +605,17 @@ const actions = {
     try { if (navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(data.url); alert("Link kopiert:\n" + data.url); } } catch {}
   },
   slot: el => { game.choice = +el.dataset.i; render(); },
+  "share-room": async () => {
+    const u = new URL(REDIRECT); u.searchParams.set("join", lobby.room);
+    const data = { title: "Liederjahr", text: "Mach mit bei unserem Musikquiz! Raum-Code: " + lobby.room, url: u.toString() };
+    try { if (navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(data.url); alert("Link kopiert:\n" + data.url); } } catch {}
+  },
+  "g-join": () => { const c = cleanCode(document.getElementById("jcode").value); if (c.length < 4) return; guest = { code: c, me: null, name: null }; saveGuest(); netStop(); render(); guestStart(); },
+  "g-leave": () => { if (!confirm("Raum verlassen?")) return; guest = null; saveGuest(); gs = null; gsJson = ""; netStop(); render(); hostStart(); },
+  "g-me": el => { guest.me = +el.dataset.i; guest.name = gs.players[guest.me].name; saveGuest(); render(); },
+  "g-buzz": () => { gBuzzed = true; gSend({ t: "buzz", i: guest.me }); render(); },
+  "g-slot": el => { gChoice = +el.dataset.i; render(); },
+  "g-confirm": () => { if (gChoice != null) gSend({ t: "confirm", i: guest.me, choice: gChoice }); },
   confirm: confirmChoice,
   reveal: confirmChoice,
   award: el => award(+el.dataset.i),
@@ -444,7 +638,7 @@ async function choosePlaylist(id) {
   catch (e) { ui.error = e.status === 404 || e.status === 403 ? "Playlist nicht gefunden oder kein Zugriff (ist sie öffentlich oder geteilt?)." : e.message; }
   saveLobby(); render();
 }
-$app.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el && !el.disabled) actions[el.dataset.act]?.(el); });
+$app.addEventListener("click", e => { keepAwake(); const el = e.target.closest("[data-act]"); if (el && !el.disabled) actions[el.dataset.act]?.(el); });
 $app.addEventListener("change", e => {
   if (e.target.id === "plsel" && e.target.value) { const p = ui.playlists.find(x => x.id === e.target.value); lobby.playlist = { id: p.id, name: p.name }; saveLobby(); render(); }
   if (e.target.id === "goal") { lobby.goal = +e.target.value; saveLobby(); }
@@ -458,6 +652,7 @@ $app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id ===
   if (!LS.get("cid", "")) LS.set("cid", DEFAULT_CID);
   if (q.get("cid") && /^[0-9a-f]{32}$/i.test(q.get("cid"))) LS.set("cid", q.get("cid"));
   if (q.get("pl")) LS.set("pendingPl", q.get("pl"));
+  if (cleanCode(q.get("join")).length >= 4) { guest = { code: cleanCode(q.get("join")), me: null, name: null }; saveGuest(); }
   if (q.get("error")) ui.error = "Spotify-Anmeldung abgebrochen (" + q.get("error") + ").";
   if (q.get("code")) {
     const pk = LS.get("pkce", null);
@@ -468,7 +663,9 @@ $app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id ===
     LS.del("pkce");
   }
   if (location.search) history.replaceState(null, "", location.pathname);
+  if (!guest && LS.get("tok", null) && !lobby.room) { lobby.room = newRoomCode(); saveLobby(); }
   render();
+  guest ? guestStart() : hostStart();
   const pend = LS.get("pendingPl", null);
   if (pend && LS.get("tok", null)) { LS.del("pendingPl"); await choosePlaylist(pend); }
 })();
