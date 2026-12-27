@@ -78,6 +78,7 @@ const LS = {
 };
 const $app = document.getElementById("app");
 const REDIRECT = location.origin + location.pathname;
+const DEFAULT_CID = "838b5e797fa04cfb8a4da83817665746"; // öffentliche Kennung der Spotify-App, kein Geheimnis
 const SCOPES = "playlist-read-private playlist-read-collaborative user-modify-playback-state user-read-playback-state";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -406,6 +407,7 @@ $app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id ===
 /* ---------- Start ---------- */
 (async function init() {
   const q = new URLSearchParams(location.search);
+  if (!LS.get("cid", "")) LS.set("cid", DEFAULT_CID);
   if (q.get("cid") && /^[0-9a-f]{32}$/i.test(q.get("cid"))) LS.set("cid", q.get("cid"));
   if (q.get("pl")) LS.set("pendingPl", q.get("pl"));
   if (q.get("error")) ui.error = "Spotify-Anmeldung abgebrochen (" + q.get("error") + ").";
