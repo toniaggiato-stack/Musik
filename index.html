@@ -108,6 +108,20 @@
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); margin-right: 6px; }
   .dot.on { background: var(--ok); }
   .code { font-size: 1.6rem; font-weight: 800; letter-spacing: 4px; color: var(--accent); }
+  .wideonly { display: none; }
+  @media (hover: hover) { button:hover:not(:disabled) { filter: brightness(1.12); } }
+  /* ---------- Breite Bildschirme (MacBook, Tablet quer): zwei Spalten ---------- */
+  @media (min-width: 900px) {
+    body { padding: 28px 28px 40px; font-size: 18px; }
+    main { max-width: 1060px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: start; grid-auto-flow: dense; }
+    main > * { grid-column: 1 / -1; }
+    main > .panel { grid-column: auto; margin: 12px 0; }
+    main:not(:has(> .panel ~ .panel)) > .panel, main > .panel.reveal, main > .panel.reveal ~ .panel,
+    main > button, main > .row { grid-column: 1 / -1; width: 100%; max-width: 560px; justify-self: center; }
+    h1 { font-size: 2.3rem; }
+    .ttw { width: 300px; }
+    .wideonly { display: block; }
+  }
 </style>
 </head>
 <body>
@@ -635,7 +649,8 @@ function viewReady() {
   return `${scoreBar()}${errBox()}${deviceBox()}
   <div class="panel now">${turntable(false)}<h2>Bereit für das nächste Lied?</h2>${who}
     <p class="dim">Noch ${game.deck.length + 1} Lieder im Stapel.</p>
-    <button class="primary" data-act="replay" style="font-size:1.2rem;padding:18px">▶ Lied abspielen</button></div>
+    <button class="primary" data-act="replay" style="font-size:1.2rem;padding:18px">▶ Lied abspielen</button>
+    <p class="dim wideonly">Tipp: Die Leertaste startet und pausiert das Lied.</p></div>
   <div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>
   ${game.mode === "buzz" ? roomBox() : ""}`;
 }
@@ -751,6 +766,12 @@ $app.addEventListener("change", e => {
   if (e.target.id === "mode") { lobby.mode = e.target.value; saveLobby(); render(); }
 });
 $app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "pname") addPlayer(); });
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || guest || !game || showLobby || game.phase === "over" || !LS.get("tok", null)) return;
+  if (["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(e.target.tagName)) return;
+  e.preventDefault();
+  game.phase === "guess" && game.started === false ? startCurrent() : togglePause();
+});
 
 /* ---------- Start ---------- */
 (async function init() {
