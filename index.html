@@ -138,6 +138,31 @@
     .ttw { width: 300px; }
     .wideonly { display: block; }
   }
+  /* ---------- Mitspieler-Handy: quer gehalten, Jahre als grosse Vierecke ---------- */
+  .turnhint { display: none; text-align: center; font-size: .85rem; margin: 4px 0; }
+  @media (orientation: portrait) { body.g .turnhint { display: block; } }
+  @media (orientation: landscape) {
+    body.g { padding: 6px 14px 10px; }
+    body.g main { display: block; max-width: none; }
+    body.g h1 { display: none; }
+    body.g .netline { margin: 0 0 4px; font-size: .8rem; }
+    body.g .netline .small { padding: 4px 10px; }
+    body.g .scores { margin: 0 0 4px; } body.g .score { padding: 3px 10px; font-size: .85rem; }
+    body.g .panel { margin: 6px 0; padding: 8px 14px; max-width: none; width: auto; }
+    body.g .panel.now .ttw, body.g .panel.reveal img { display: none; }
+    body.g .panel h2 { font-size: 1.05rem; margin: 0; }
+    body.g .panel.now p, body.g .panel.reveal p { margin: 2px 0 0; font-size: .9rem; }
+    body.g .panel.reveal { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; justify-content: center; }
+    body.g .panel.reveal .big { font-size: 1.6rem; margin: 0; } body.g .panel.reveal .verdict { margin: 0; padding: 2px 10px; }
+    body.g .rowp h2 { font-size: .85rem; font-weight: 500; color: var(--dim); margin-bottom: 6px; }
+    body.g .grow { flex-wrap: nowrap; gap: 8px; align-items: stretch; justify-content: center; }
+    body.g .grow .card.mini { flex: 1 1 0; width: auto; min-width: 0; min-height: 0; max-width: calc(100vh - 222px); max-width: calc(100dvh - 222px);
+      aspect-ratio: 1; padding: 0; border-top-width: 8px; border-radius: 16px; container-type: inline-size; }
+    body.g .grow .card.mini .yr { font-size: 34cqw; }
+    body.g .grow .slot.mark { flex: none; width: 14px; min-height: 40px; }
+    body.g .picked { display: none; }
+    body.g .panel.now { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; justify-content: center; }
+  }
 </style>
 </head>
 <body>
@@ -478,7 +503,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 function gHeader() {
   const on = net.status === "on";
   return `<div class="netline dim"><span><span class="dot ${on ? "on" : ""}"></span>Raum <b>${esc(guest.code)}</b> · ${on ? "verbunden" : "verbinde …"}</span>
-    <button class="small" data-act="g-leave">Verlassen</button></div>`;
+    <button class="small" data-act="g-leave">Verlassen</button></div><p class="turnhint dim">↻ Halte dein Handy quer, dann siehst du deine Jahre gross.</p>`;
 }
 function viewGuest() {
   if (typeof Peer === "undefined") return `${head}<div class="err">Die Verbindung konnte nicht geladen werden. Bitte Seite neu laden.</div>`;
@@ -497,7 +522,7 @@ function viewGuest() {
   const my = gs.players[me], active = gs.phase === "name" || gs.phase === "place" || (gs.phase === "reveal" && gs.choice != null);
   const bar = `<div class="scores">${gs.players.map((p, i) =>
     `<span class="score ${active && i === gs.turn ? "active" : ""} ${i === me ? "me" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
-  const myRow = `<div class="panel"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline">${my.cards.map(yearCard).join("") || `<span class="dim">Noch keine Karte.</span>`}</div></div>`;
+  const myRow = `<div class="panel rowp"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline grow">${my.cards.map(yearCard).join("") || `<span class="dim">Noch keine Karte.</span>`}</div></div>`;
   if (gs.phase === "over") {
     const rank = gs.players.map(p => p).sort((a, b) => b.cards.length - a.cards.length);
     return `${gHeader()}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
@@ -523,7 +548,7 @@ function viewGuest() {
     }
     return `${gHeader()}${bar}<div class="panel now"><h2>Richtig gesagt!</h2><p class="dim">${song}</p>
       <p>Sag dem DJ, wohin das Lied in deiner Reihe gehört.</p></div>
-      <div class="panel"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline">${tl || `<span class="dim">Noch keine Karte – das wird deine erste.</span>`}</div>
+      <div class="panel rowp"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline grow">${tl || `<span class="dim">Noch keine Karte – das wird deine erste.</span>`}</div>
       ${gs.choice != null && my.cards.length ? `<p class="picked">Der DJ legt es: ${slotLabel(my.cards, gs.choice)}</p>` : ""}</div>`;
   }
   const c = gs.current, who = gs.players[gs.turn];
@@ -700,7 +725,7 @@ function viewOver() {
 let showLobby = !game;
 function render() {
   let html;
-  if (guest) { $app.innerHTML = viewGuest(); return; }
+  if (guest) { document.body.classList.add("g"); $app.innerHTML = viewGuest(); return; }
   if (!LS.get("cid", "")) html = viewSetup();
   else if (!LS.get("tok", null)) html = viewLogin();
   else if (!game || showLobby) html = viewLobby();
