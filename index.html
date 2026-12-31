@@ -263,9 +263,7 @@ async function api(path, opts = {}, retry = true) {
 async function loadPlaylists() {
   let url = "/me/playlists?limit=50", out = [];
   while (url && out.length < 500) { const j = await api(url); out.push(...(j.items || []).filter(Boolean)); url = j.next; }
-  const all = out.map(p => ({ id: p.id, name: p.name, total: (p.items || p.tracks || {}).total }));
-  const own = all.filter(p => p.total != null);          // Spotify liefert den Inhalt nur für eigene Playlists
-  return own.length ? own : all;
+  return out.map(p => ({ id: p.id, name: p.name, total: (p.items || p.tracks || {}).total }));
 }
 function playlistIdFrom(text) {
   const m = String(text).match(/playlist[/:]([A-Za-z0-9]{10,})/); if (m) return m[1];
@@ -803,11 +801,10 @@ const actions = {
     if (game.phase !== "over") api("/me/player/pause", { method: "PUT" }).catch(() => {});
     game = null; saveGame(); showLobby = true; render(); } }
 };
-const FOREIGN_PL = "Diese Playlist gehört einem anderen Spotify-Konto. Spotify gibt dem Spiel nur den Inhalt deiner eigenen Playlists. Kopiere sie in dein Konto: In Spotify die Playlist öffnen → ⋯ → «Zu anderer Playlist hinzufügen» → «Neue Playlist». Wähle danach hier die Kopie.";
+const FOREIGN_PL = "Spotify gibt für diese Playlist keine Lieder heraus. Das passiert manchmal bei Playlists, die einem anderen Konto gehören. Kopiere sie in dein Konto: In Spotify die Playlist öffnen → ⋯ → «Zu anderer Playlist hinzufügen» → «Neue Playlist». Wähle danach hier die Kopie.";
 async function choosePlaylist(id) {
   try {
     const p = await api(`/playlists/${id}`);
-    if (!p.items && !p.tracks) { ui.error = FOREIGN_PL; return render(); }
     lobby.playlist = { id, name: p.name }; ui.error = "";
   }
   catch (e) { ui.error = e.status === 404 || e.status === 403 ? "Playlist nicht gefunden oder kein Zugriff (ist sie öffentlich oder geteilt?)." : e.message; }
