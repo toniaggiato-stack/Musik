@@ -252,7 +252,10 @@ async function api(path, opts = {}, retry = true) {
   if (r.status === 204 || r.status === 202) return null;
   const text = await r.text();
   let j = null; try { j = JSON.parse(text); } catch {}
-  if (!r.ok) { const e = new Error(j?.error?.message || ("Spotify-Fehler " + r.status)); e.status = r.status; e.reason = j?.error?.reason; throw e; }
+  if (!r.ok) { const raw = j?.error?.message || text || "";
+    const e = new Error(r.status === 403 && /not (be )?registered|developer\.spotify\.com/i.test(raw)
+      ? "Dein Spotify-Konto ist für dieses Spiel noch nicht freigeschaltet. Wer das Spiel eingerichtet hat, muss dich im Spotify-Dashboard unter «User Management» mit der E-Mail deines Spotify-Kontos eintragen."
+      : j?.error?.message || ("Spotify-Fehler " + r.status)); e.status = r.status; e.reason = j?.error?.reason; throw e; }
   return j;
 }
 
@@ -260,7 +263,9 @@ async function api(path, opts = {}, retry = true) {
 async function loadPlaylists() {
   let url = "/me/playlists?limit=50", out = [];
   while (url && out.length < 500) { const j = await api(url); out.push(...(j.items || []).filter(Boolean)); url = j.next; }
-  return out.map(p => ({ id: p.id, name: p.name, total: (p.items || p.tracks || {}).total }));
+  const all = out.map(p => ({ id: p.id, name: p.name, total: (p.items || p.tracks || {}).total }));
+  const own = all.filter(p => p.total != null);          // Spotify liefert den Inhalt nur für eigene Playlists
+  return own.length ? own : all;
 }
 function playlistIdFrom(text) {
   const m = String(text).match(/playlist[/:]([A-Za-z0-9]{10,})/); if (m) return m[1];
@@ -340,7 +345,10 @@ async function startGame() {
   if (!lobby.playlist) { ui.error = "Bitte eine Playlist wählen."; return render(); }
   ui.busy = "Lade Lieder …"; render();
   try {
-    let tracks = shuffle(await loadTracks(lobby.playlist.id));
+    let tracks;
+    try { tracks = shuffle(await loadTracks(lobby.playlist.id)); }
+    catch (e) { throw e.status === 403 || e.status === 404 ? new Error(FOREIGN_PL) : e; }
+    if (!tracks.length) throw new Error(FOREIGN_PL);
     // Lieder aus früheren Spielen kommen zuletzt dran (hinten im Array liegt, was zuerst gespielt wird)
     let played = new Set(LS.get("played", []));
     if (tracks.filter(t => !played.has(t.key)).length < lobby.players.length * 2 + 1) { played = new Set(); LS.set("played", []); }
@@ -753,7 +761,7 @@ const actions = {
   "load-pls": async () => { try { ui.playlists = await loadPlaylists(); ui.error = ""; } catch (e) { ui.error = e.message; } render(); },
   "use-link": async () => {
     const id = playlistIdFrom(document.getElementById("pllink").value);
-    if (!id) { ui.error = "Kein gültiger Playlist-Link."; return render(); }
+    if (!id) { ui.error = "Das ist kein Playlist-Link. Öffne in Spotify deine Playlist → Teilen → «Link kopieren» und füge ihn hier ein. Er beginnt mit open.spotify.com/playlist/ … Einfacher: oben «Meine Playlists laden» antippen und auswählen."; return render(); }
     await choosePlaylist(id);
   },
   "add-player": addPlayer,
@@ -795,8 +803,13 @@ const actions = {
     if (game.phase !== "over") api("/me/player/pause", { method: "PUT" }).catch(() => {});
     game = null; saveGame(); showLobby = true; render(); } }
 };
+const FOREIGN_PL = "Diese Playlist gehört einem anderen Spotify-Konto. Spotify gibt dem Spiel nur den Inhalt deiner eigenen Playlists. Kopiere sie in dein Konto: In Spotify die Playlist öffnen → ⋯ → «Zu anderer Playlist hinzufügen» → «Neue Playlist». Wähle danach hier die Kopie.";
 async function choosePlaylist(id) {
-  try { const p = await api(`/playlists/${id}`); lobby.playlist = { id, name: p.name }; ui.error = ""; }
+  try {
+    const p = await api(`/playlists/${id}`);
+    if (!p.items && !p.tracks) { ui.error = FOREIGN_PL; return render(); }
+    lobby.playlist = { id, name: p.name }; ui.error = "";
+  }
   catch (e) { ui.error = e.status === 404 || e.status === 403 ? "Playlist nicht gefunden oder kein Zugriff (ist sie öffentlich oder geteilt?)." : e.message; }
   saveLobby(); render();
 }
@@ -838,6 +851,7 @@ document.addEventListener("keydown", e => {
   if (!guest && game && game.phase !== "over" && game.started !== false && LS.get("tok", null)) {
     try { const st = await api("/me/player"); if (st && st.is_playing) { ui.playing = true; render(); } } catch {}
   }
+  if (!guest && LS.get("tok", null) && (!game || showLobby)) actions["load-pls"]();   // eigene Playlists gleich zur Auswahl anbieten
   const pend = LS.get("pendingPl", null);
   if (pend && LS.get("tok", null)) { LS.del("pendingPl"); await choosePlaylist(pend); }
 })();
