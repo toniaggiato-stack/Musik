@@ -509,8 +509,8 @@ function viewGuest() {
   if (typeof Peer === "undefined") return `${head}<div class="err">Die Verbindung konnte nicht geladen werden. Bitte Seite neu laden.</div>`;
   if (!gs || net.status !== "on") return `${head}${gHeader()}<div class="panel now">${turntable(true)}
     <h2>${net.status === "waiting" ? "Warte auf das DJ-Handy" : "Verbinde mit dem DJ-Handy …"}</h2>
-    <p class="dim">${net.status === "waiting" ? "Der Raum ist noch nicht offen. Der DJ muss Liederjahr geöffnet haben. Stimmt der Code?" : "Das dauert ein paar Sekunden."}</p></div>`;
-  if (gs.none) return `${head}${gHeader()}<div class="panel now"><h2>Gleich geht's los</h2><p class="dim">Der DJ hat noch kein Spiel gestartet.</p></div>`;
+    <p class="dim">${net.status === "waiting" ? "Der Raum ist noch nicht offen. Der DJ muss Liederjahr geöffnet haben. Stimmt der Code?" : "Das dauert ein paar Sekunden."}</p></div><button data-act="g-leave" data-dj="1">Selbst ein Spiel leiten (als DJ)</button>`;
+  if (gs.none) return `${head}${gHeader()}<div class="panel now"><h2>Gleich geht's los</h2><p class="dim">Der DJ hat noch kein Spiel gestartet.</p></div><button data-act="g-leave" data-dj="1">Selbst ein Spiel leiten (als DJ)</button>`;
   if (gs.mode !== "buzz") return `${head}${gHeader()}<div class="panel now"><h2>Spielart «Zeitleiste»</h2><p class="dim">Diese Spielart läuft nur auf dem DJ-Handy.</p></div>`;
   let me = guest.me;
   if (me != null && (!gs.players[me] || gs.players[me].name !== guest.name)) {
@@ -725,7 +725,8 @@ function viewOver() {
 let showLobby = !game;
 function render() {
   let html;
-  if (guest) { document.body.classList.add("g"); $app.innerHTML = viewGuest(); return; }
+  document.body.classList.toggle("g", !!guest);
+  if (guest) { $app.innerHTML = viewGuest(); return; }
   if (!LS.get("cid", "")) html = viewSetup();
   else if (!LS.get("tok", null)) html = viewLogin();
   else if (!game || showLobby) html = viewLobby();
@@ -772,7 +773,7 @@ const actions = {
     try { if (navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(data.url); alert("Link kopiert:\n" + data.url); } } catch {}
   },
   "g-join": () => { const c = cleanCode(document.getElementById("jcode").value); if (c.length < 4) return; guest = { code: c, me: null, name: null }; saveGuest(); netStop(); render(); guestStart(); },
-  "g-leave": () => { if (!confirm("Raum verlassen?")) return; guest = null; saveGuest(); gs = null; gsJson = ""; netStop(); render(); hostStart(); },
+  "g-leave": el => { if (!confirm(el.dataset.dj ? "Raum verlassen und selbst ein Spiel leiten? Dafür brauchst du Spotify Premium." : "Raum verlassen?")) return; guest = null; saveGuest(); gs = null; gsJson = ""; netStop(); render(); hostStart(); },
   "g-me": el => { guest.me = +el.dataset.i; guest.name = gs.players[guest.me].name; saveGuest(); render(); },
   "g-buzz": () => { gBuzzed = true; gSend({ t: "buzz", i: guest.me }); render(); },
   confirm: confirmChoice,
