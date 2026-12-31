@@ -88,12 +88,24 @@
   .ttw.on .armw { transform: rotate(25deg); }
   .tt .half { fill: var(--on-accent); fill-opacity: .28; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .timeline { display: flex; flex-direction: column; gap: 6px; }
-  .slot { margin: 0; background: transparent; border: 2px dashed var(--line); color: var(--dim); padding: 10px; font-weight: 500; }
-  .slot.sel { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--ink); }
-  .card { display: flex; gap: 12px; align-items: center; background: var(--panel2); border-radius: 12px; padding: 8px 12px; }
-  .card .yr { font-size: 1.35rem; font-weight: 800; color: var(--accent); min-width: 58px; }
-  .card .t { font-weight: 600; }
+  .timeline { display: flex; flex-flow: row wrap; gap: 8px 6px; align-items: stretch; justify-content: center; }
+  .slot { margin: 0; width: 38px; min-height: 86px; flex: none; padding: 0; background: transparent; border: 2px dashed var(--line); color: var(--dim); font-weight: 700; font-size: 1.2rem; }
+  .unit { display: flex; gap: 6px; }
+  .slot.first { width: 100%; font-size: 1rem; font-weight: 500; }
+  .slot.sel { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--ink); }
+  .slot.mark { width: 14px; min-height: 70px; border: 0; border-radius: 7px; background: var(--accent); }
+  .card { display: flex; flex-direction: column; justify-content: center; gap: 4px; width: 104px; min-height: 86px; flex: none; text-align: center;
+    background: var(--panel2); border-radius: 12px; padding: 8px 6px; border-top: 5px solid var(--accent); }
+  .card .yr { font-size: 1.45rem; font-weight: 800; color: var(--accent); line-height: 1; }
+  .card .t { font-weight: 600; font-size: .78rem; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .card .a { font-size: .7rem; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card.mini { width: 76px; min-height: 70px; }
+  @media (max-width: 480px) {
+    .timeline { justify-content: flex-start; }
+    .unit { gap: 5px; } .slot:not(.mark):not(.first) { width: 26px; }
+    .card:not(.mini) { width: 72px; padding: 8px 3px; } .card:not(.mini) .yr { font-size: 1.25rem; } .card .t { font-size: .7rem; } .card .a { font-size: .62rem; }
+  }
+  .picked { text-align: center; margin: 12px 0 2px; font-weight: 600; }
   .card.new { outline: 2px solid var(--ok); }
   .reveal { text-align: center; }
   .reveal img { width: 150px; height: 150px; border-radius: 12px; object-fit: cover; background: var(--field); }
@@ -376,7 +388,7 @@ function publicState() {
   const slim = c => ({ title: c.title, artist: c.artist, year: c.year });
   return { theme: LS.get("theme", "nacht"), mode: game.mode, goal: game.goal, phase: game.phase, started: game.started !== false, turn: game.turn, deck: game.deck.length, playing: ui.playing,
     players: game.players.map(p => ({ name: p.name, cards: p.cards.map(slim) })),
-    choice: rev ? game.choice : null, ok: rev && game.choice != null ? isCorrect() : null,
+    choice: rev || game.phase === "place" ? game.choice : null, ok: rev && game.choice != null ? isCorrect() : null,
     current: rev ? { ...slim(game.current), img: game.current.img }
       : game.phase === "place" ? { title: game.current.title, artist: game.current.artist } : null };
 }
@@ -413,9 +425,7 @@ function hostHandle(d) {
   if (!game || showLobby || game.mode !== "buzz") return;
   const i = d.i;
   if (!Number.isInteger(i) || !game.players[i]) return;
-  if (d.t === "buzz" && game.phase === "guess") actions.grab({ dataset: { i } });
-  else if (d.t === "confirm" && game.phase === "place" && game.turn === i && Number.isInteger(d.choice)
-    && d.choice >= 0 && d.choice <= game.players[i].cards.length) { game.choice = d.choice; confirmChoice(); }
+  // Nur der DJ entscheidet: Mitspieler-Handys zeigen an, steuern aber nichts.
 }
 function guestStart() {
   if (!guest || typeof Peer === "undefined") return;
@@ -487,7 +497,7 @@ function viewGuest() {
   const my = gs.players[me], active = gs.phase === "name" || gs.phase === "place" || (gs.phase === "reveal" && gs.choice != null);
   const bar = `<div class="scores">${gs.players.map((p, i) =>
     `<span class="score ${active && i === gs.turn ? "active" : ""} ${i === me ? "me" : ""}">${esc(p.name)}: ${p.cards.length}</span>`).join("")}</div>`;
-  const myRow = `<div class="panel"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline">${my.cards.map(c => cardHtml(c)).join("") || `<span class="dim">Noch keine Karte.</span>`}</div></div>`;
+  const myRow = `<div class="panel"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline">${my.cards.map(yearCard).join("") || `<span class="dim">Noch keine Karte.</span>`}</div></div>`;
   if (gs.phase === "over") {
     const rank = gs.players.map(p => p).sort((a, b) => b.cards.length - a.cards.length);
     return `${gHeader()}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
@@ -500,21 +510,21 @@ function viewGuest() {
   if (gs.phase === "name") {
     const who = gs.players[gs.turn];
     return gs.turn === me
-      ? `${gHeader()}${bar}<div class="panel now"><h2>Du hast das Mikrofon!</h2><p>Sag laut, wie das Lied heisst.</p><p class="dim">Der DJ prüft es. Danach ordnest du hier das Jahr ein.</p></div>${myRow}`
+      ? `${gHeader()}${bar}<div class="panel now"><h2>Du hast das Mikrofon!</h2><p>Sag laut, wie das Lied heisst.</p><p class="dim">Der DJ prüft es. Danach sagst du, wohin das Lied in deiner Reihe gehört.</p></div>${myRow}`
       : `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} hat das Mikrofon</h2><p class="dim">${esc(who.name)} sagt, wie das Lied heisst.</p></div>${myRow}`;
   }
   if (gs.phase === "place") {
     const who = gs.players[gs.turn], song = gs.current ? `<b>${esc(gs.current.title)}</b> – ${esc(gs.current.artist)}` : "";
-    if (gs.turn !== me) return `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} ordnet ein</h2><p class="dim">${song}<br>Richtig gesagt! Jetzt kommt das Jahr.</p></div>${myRow}`;
-    if (!my.cards.length) gChoice = 0;
+    if (gs.turn !== me) return `${gHeader()}${bar}<div class="panel now"><h2>${esc(who.name)} ist dran</h2><p class="dim">${song}<br>Richtig gesagt! Jetzt kommt das Jahr.</p></div>${myRow}`;
     let tl = "";
     for (let i = 0; i <= my.cards.length; i++) {
-      tl += `<button class="slot ${gChoice === i ? "sel" : ""}" data-act="g-slot" data-i="${i}">${gChoice === i ? "▶ " : ""}${slotLabel(my.cards, i)}</button>`;
-      if (i < my.cards.length) tl += cardHtml(my.cards[i]);
+      if (gs.choice === i) tl += `<span class="slot mark" aria-label="Hier legt der DJ das Lied hin"></span>`;
+      if (i < my.cards.length) tl += yearCard(my.cards[i]);
     }
-    return `${gHeader()}${bar}<div class="panel now"><h2>Richtig gesagt!</h2><p class="dim">${song}<br>In welches Jahr gehört das Lied?</p></div>
-      <div class="panel"><h2>Deine Reihe</h2><div class="timeline">${tl}</div>
-      <button class="primary" data-act="g-confirm" ${gChoice == null ? "disabled" : ""}>Festlegen &amp; aufdecken</button></div>`;
+    return `${gHeader()}${bar}<div class="panel now"><h2>Richtig gesagt!</h2><p class="dim">${song}</p>
+      <p>Sag dem DJ, wohin das Lied in deiner Reihe gehört.</p></div>
+      <div class="panel"><h2>Deine Reihe (${my.cards.length}/${gs.goal})</h2><div class="timeline">${tl || `<span class="dim">Noch keine Karte – das wird deine erste.</span>`}</div>
+      ${gs.choice != null && my.cards.length ? `<p class="picked">Der DJ legt es: ${slotLabel(my.cards, gs.choice)}</p>` : ""}</div>`;
   }
   const c = gs.current, who = gs.players[gs.turn];
   return `${gHeader()}${bar}<div class="panel reveal">${c.img ? `<img src="${esc(c.img)}" alt="">` : ""}
@@ -528,7 +538,7 @@ function roomBox() {
   const on = net.status === "on";
   return `<div class="panel"><h2>Mitspieler-Handys</h2>
     <div class="netline"><span class="code">${esc(lobby.room)}</span><span class="dim"><span class="dot ${on ? "on" : ""}"></span>${on ? net.conns.length + " verbunden" : net.status === "error" ? "keine Verbindung" : "verbinde …"}</span></div>
-    <p class="dim">Mitspieler öffnen den Link auf ihrem Handy, sehen dort ihre eigene Reihe und ordnen das Lied selbst ein. Sie brauchen kein Spotify.</p>
+    <p class="dim">Mitspieler öffnen den Link auf ihrem Handy, sehen dort die Jahre ihrer eigenen Reihe. Einordnen tut der DJ. Sie brauchen kein Spotify.</p>
     <button data-act="share-room">Link für Mitspieler schicken</button></div>`;
 }
 
@@ -592,7 +602,7 @@ function viewLobby() {
     <li>Richtig = Karte behalten. Wer zuerst genug Karten hat, gewinnt.</li>`
       : `<li>Ein Lied läuft für alle. <b>Wer es weiss, schnappt sich das Mikrofon</b> und sagt die Lösung.</li>
     <li>Am DJ-Handy die Person antippen und prüfen: <b>Zuerst den Namen vom Lied</b> sagen.</li>
-    <li>Stimmt der Name, ordnet sie das Lied <b>nach Jahr in ihre Reihe</b> ein. Stimmt auch das, gibt es die Karte.</li>`}</ol></div>`;
+    <li>Stimmt der Name, sagt sie, wohin das Lied <b>nach Jahr in ihrer Reihe</b> gehört. Der DJ legt es dort hin. Stimmt auch das, gibt es die Karte.</li>`}</ol></div>`;
 }
 function scoreBar() {
   return `<div class="scores">${game.players.map((p, i) =>
@@ -606,7 +616,14 @@ function deviceBox() {
     <button data-act="retry">Erneut suchen</button></div>`;
 }
 function cardHtml(c, cls = "") {
-  return `<div class="card ${cls}"><div class="yr">${c.year}</div><div><div class="t">${esc(c.title)}</div><div class="dim">${esc(c.artist)}</div></div></div>`;
+  return `<div class="card ${cls}" title="${esc(c.title)} – ${esc(c.artist)}"><div class="yr">${c.year}</div><div class="t">${esc(c.title)}</div><div class="a">${esc(c.artist)}</div></div>`;
+}
+const yearCard = c => `<div class="card mini"><div class="yr">${c.year}</div></div>`;
+function slotsHtml(cards, choice) {
+  if (!cards.length) return `<button class="slot first sel" data-act="slot" data-i="0">Erste Karte – hier ablegen</button>`;
+  const slot = i => `<button class="slot ${choice === i ? "sel" : ""}" data-act="slot" data-i="${i}" aria-label="${slotLabel(cards, i)}">${choice === i ? "▼" : "+"}</button>`;
+  // Lücke und Karte bleiben beim Umbrechen zusammen; die letzte Lücke hängt an der letzten Karte.
+  return cards.map((c, i) => `<span class="unit">${slot(i)}${cardHtml(c)}${i === cards.length - 1 ? slot(i + 1) : ""}</span>`).join("");
 }
 function slotLabel(cards, i) {
   if (!cards.length) return "Erste Karte – hier ablegen";
@@ -616,16 +633,13 @@ function slotLabel(cards, i) {
 }
 function viewGuess() {
   const p = game.players[game.turn], cards = p.cards, buzz = game.mode === "buzz";
-  let tl = "";
-  for (let i = 0; i <= cards.length; i++) {
-    tl += `<button class="slot ${game.choice === i ? "sel" : ""}" data-act="slot" data-i="${i}">${game.choice === i ? "▶ " : ""}${slotLabel(cards, i)}</button>`;
-    if (i < cards.length) tl += cardHtml(cards[i]);
-  }
+  const tl = slotsHtml(cards, game.choice);
   return `${scoreBar()}${errBox()}${deviceBox()}
   <div class="panel now">${turntable(ui.playing)}
-    <h2>${esc(p.name)} ${buzz ? "ordnet ein" : "ist dran"}</h2><p class="dim">${buzz ? `<b>${esc(game.current.title)}</b> – ${esc(game.current.artist)}<br>In welches Jahr gehört das Lied?` : `Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.`}</p>
+    <h2>${buzz ? "Wohin bei " + esc(p.name) + "?" : esc(p.name) + " ist dran"}</h2><p class="dim">${buzz ? `<b>${esc(game.current.title)}</b> – ${esc(game.current.artist)}<br>In welches Jahr gehört das Lied?` : `Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.`}</p>
     <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div></div>
   <div class="panel"><h2>Reihe von ${esc(p.name)}</h2><div class="timeline">${tl}</div>
+    <p class="picked">${game.choice == null ? `<span class="dim">Tippe auf ein + – dort kommt das Lied hin.</span>` : cards.length ? "Gewählt: " + slotLabel(cards, game.choice) : ""}</p>
     <button class="primary" data-act="confirm" ${game.choice == null ? "disabled" : ""}>Festlegen &amp; aufdecken</button></div>
   ${buzz ? "" : `<div class="row"><button data-act="skip">Lied überspringen</button><button data-act="quit">Spiel beenden</button></div>`}`;
 }
@@ -736,8 +750,6 @@ const actions = {
   "g-leave": () => { if (!confirm("Raum verlassen?")) return; guest = null; saveGuest(); gs = null; gsJson = ""; netStop(); render(); hostStart(); },
   "g-me": el => { guest.me = +el.dataset.i; guest.name = gs.players[guest.me].name; saveGuest(); render(); },
   "g-buzz": () => { gBuzzed = true; gSend({ t: "buzz", i: guest.me }); render(); },
-  "g-slot": el => { gChoice = +el.dataset.i; render(); },
-  "g-confirm": () => { if (gChoice != null) gSend({ t: "confirm", i: guest.me, choice: gChoice }); },
   confirm: confirmChoice,
   reveal: confirmChoice,
   award: el => award(+el.dataset.i),
