@@ -25,8 +25,8 @@ Die ganze App ist eine einzige Datei (`index.html`) und braucht keinen Server.
 
 - Ein Handy ist der **DJ**: Es ist mit Spotify verbunden, steuert die Musik und spielt selbst mit.
 - Der DJ tippt auf **«Link für Mitspieler schicken»**. Mitspieler öffnen den Link (oder geben den
-  Raum-Code ein), wählen ihren Namen und sehen ihre eigene Reihe. Wer das Mikrofon schnappt, wird
-  am DJ-Handy angetippt und ordnet das Lied dann auf dem eigenen Handy ein.
+  Raum-Code ein), wählen ihren Namen und sehen die Jahre ihrer eigenen Reihe. Wer das Mikrofon schnappt, wird
+  am DJ-Handy angetippt und sagt, wohin das Lied gehört. Der DJ legt es in die Reihe.
 - Mitspieler brauchen **kein Spotify** und müssen nicht im Spotify-Dashboard eingetragen sein.
 - Wer kein eigenes Handy hat, spielt über das DJ-Handy mit (der DJ tippt den Namen an).
 - Die Handys verbinden sich direkt miteinander (WebRTC über die Bibliothek
