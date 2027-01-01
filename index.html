@@ -138,6 +138,8 @@
     .wideonly { display: block; }
   }
   /* ---------- Mitspieler-Handy: quer gehalten, Jahre als grosse Vierecke ---------- */
+  .gplace { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 6px 0; }
+  .gplace span { flex: 1; } .gplace button { width: auto; margin: 0; padding: 10px 22px; flex: none; }
   .turnhint { display: none; text-align: center; font-size: .85rem; margin: 4px 0; }
   @media (orientation: portrait) { body.g .turnhint { display: block; } }
   @media (orientation: landscape) {
@@ -155,8 +157,12 @@
     body.g .panel.reveal .big { font-size: 1.6rem; margin: 0; } body.g .panel.reveal .verdict { margin: 0; padding: 2px 10px; }
     body.g .rowp h2 { font-size: .85rem; font-weight: 500; color: var(--dim); margin-bottom: 6px; }
     body.g .grow { flex-wrap: nowrap; gap: 8px; align-items: stretch; justify-content: center; }
-    body.g .grow { --s: min(calc((100vw - 70px) / var(--n, 3) - 8px), calc(100vh - 96px)); }
-    @supports (height: 100dvh) { body.g .grow { --s: min(calc((100vw - 70px) / var(--n, 3) - 8px), calc(100dvh - 96px)); } }
+    body.g .grow { --sw: calc((100vw - 70px - var(--k, 0) * 38px) / var(--n, 3) - 8px); --sh: calc(100vh - 96px); --s: min(var(--sw), var(--sh)); }
+    @supports (height: 100dvh) { body.g .grow { --sh: calc(100dvh - 96px); } }
+    body.g .grow.placing { --sh: calc(100vh - 150px); gap: 6px; }
+    @supports (height: 100dvh) { body.g .grow.placing { --sh: calc(100dvh - 150px); } }
+    body.g .grow.placing .slot:not(.first) { flex: none; width: 32px; min-height: 0; height: max(var(--s), 88px); }
+    body.g .grow.placing { align-items: center; }
     body.g .grow .card.mini { flex: none; width: var(--s); height: var(--s); min-height: 0; padding: 0 calc(var(--s) * .05); gap: calc(var(--s) * .04);
       border-top-width: 8px; border-radius: 16px; }
     body.g .grow .card.mini .yr { font-size: calc(var(--s) * .32); }
@@ -459,7 +465,12 @@ function hostHandle(d) {
   if (!game || showLobby || game.mode !== "buzz") return;
   const i = d.i;
   if (!Number.isInteger(i) || !game.players[i]) return;
-  // Nur der DJ entscheidet: Mitspieler-Handys zeigen an, steuern aber nichts.
+  // Wer dran ist, ordnet auf dem eigenen Handy ein. Der DJ sieht die Wahl mit und kann auch selbst einordnen.
+  if ((d.t === "slot" || d.t === "confirm") && game.phase === "place" && game.turn === i && Number.isInteger(d.choice)
+    && d.choice >= 0 && d.choice <= game.players[i].cards.length) {
+    game.choice = d.choice;
+    if (d.t === "confirm") confirmChoice(); else { saveGame(); render(); }
+  }
 }
 function guestStart() {
   if (!guest || typeof Peer === "undefined") return;
@@ -537,21 +548,24 @@ function viewGuest() {
     return `${gHeader()}<div class="panel reveal"><div class="big">🏆</div><h2>${esc(rank[0].name)} gewinnt!</h2>
       ${rank.map(p => `<p>${esc(p.name)}: <b>${p.cards.length}</b> ${p.cards.length === 1 ? "Karte" : "Karten"}</p>`).join("")}</div>${myRow}`;
   }
-  // Während des Spiels sehen Mitspieler nur ihre eigenen Karten – sonst nichts.
-  const mine = gs.phase === "place" && gs.turn === me && gs.choice != null;
-  let tl = "";
-  for (let i = 0; i <= my.cards.length; i++) {
-    if (mine && gs.choice === i) tl += `<span class="slot mark" aria-label="Hier legt der DJ das Lied hin"></span>`;
-    if (i < my.cards.length) tl += yearCard(my.cards[i]);
-  }
-  return `${gHeader()}<div class="panel rowp"><div class="timeline grow" style="--n:${Math.max(my.cards.length, 3) + (mine ? .3 : 0)}">${tl || `<span class="dim">Noch keine Karte.</span>`}</div></div>`;
+  // Während des Spiels sehen Mitspieler nur ihre eigenen Karten. Wer dran ist, ordnet hier selbst ein.
+  const mine = gs.phase === "place" && gs.turn === me, n = my.cards.length;
+  if (!mine) return `${gHeader()}<div class="panel rowp"><div class="timeline grow" style="--n:${Math.max(n, 3)}">${my.cards.map(yearCard).join("") || `<span class="dim">Noch keine Karte.</span>`}</div></div>`;
+  if (!n) gChoice = 0;
+  else if (gChoice == null && gs.choice != null) gChoice = gs.choice;      // der DJ hat schon etwas gewählt
+  const slot = i => `<button class="slot ${gChoice === i ? "sel" : ""}" data-act="g-slot" data-i="${i}" aria-label="${slotLabel(my.cards, i)}">${gChoice === i ? "▼" : "+"}</button>`;
+  const tl = n ? my.cards.map((c, i) => slot(i) + yearCard(c)).join("") + slot(n)
+    : `<button class="slot first sel" data-act="g-slot" data-i="0">Erste Karte – hier ablegen</button>`;
+  return `${gHeader()}<div class="gplace"><span>${gs.current ? `<b>${esc(gs.current.title)}</b> – ` : ""}${n ? "Tippe auf ein +: Wohin gehört das Lied?" : "Das wird deine erste Karte."}</span>
+    <button class="primary" data-act="g-confirm" ${gChoice == null ? "disabled" : ""}>Festlegen</button></div>
+    <div class="panel rowp"><div class="timeline grow placing" style="--n:${Math.max(n, 3)};--k:${n + 1}">${tl}</div></div>`;
 }
 function roomBox() {
   if (!lobby.room) return "";
   const on = net.status === "on";
   return `<div class="panel"><h2>Mitspieler-Handys</h2>
     <div class="netline"><span class="code">${esc(lobby.room)}</span><span class="dim"><span class="dot ${on ? "on" : ""}"></span>${on ? net.conns.length + " verbunden" : net.status === "error" ? "keine Verbindung" : "verbinde …"}</span></div>
-    <p class="dim">Mitspieler öffnen den Link auf ihrem Handy, sehen dort die Jahre ihrer eigenen Reihe. Einordnen tut der DJ. Sie brauchen kein Spotify.</p>
+    <p class="dim">Mitspieler öffnen den Link auf ihrem Handy, sehen dort ihre eigenen Karten und ordnen ihr Lied selbst ein. Sie brauchen kein Spotify.</p>
     <button data-act="share-room">Link für Mitspieler schicken</button></div>`;
 }
 
@@ -615,7 +629,7 @@ function viewLobby() {
     <li>Richtig = Karte behalten. Wer zuerst genug Karten hat, gewinnt.</li>`
       : `<li>Ein Lied läuft für alle. <b>Wer es weiss, schnappt sich das Mikrofon</b> und sagt die Lösung.</li>
     <li>Am DJ-Handy die Person antippen und prüfen: <b>Zuerst den Namen vom Lied</b> sagen.</li>
-    <li>Stimmt der Name, sagt sie, wohin das Lied <b>nach Jahr in ihrer Reihe</b> gehört. Der DJ legt es dort hin. Stimmt auch das, gibt es die Karte.</li>`}</ol></div>`;
+    <li>Stimmt der Name, ordnet sie das Lied auf ihrem Handy <b>nach Jahr in ihre Reihe</b> ein. Stimmt auch das, gibt es die Karte.</li>`}</ol></div>`;
 }
 function scoreBar() {
   return `<div class="scores">${game.players.map((p, i) =>
@@ -649,7 +663,7 @@ function viewGuess() {
   const tl = slotsHtml(cards, game.choice);
   return `${scoreBar()}${errBox()}${deviceBox()}
   <div class="panel now">${turntable(ui.playing)}
-    <h2>${buzz ? "Wohin bei " + esc(p.name) + "?" : esc(p.name) + " ist dran"}</h2><p class="dim">${buzz ? `<b>${esc(game.current.title)}</b> – ${esc(game.current.artist)}<br>In welches Jahr gehört das Lied?` : `Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.`}</p>
+    <h2>${buzz ? esc(p.name) + " ordnet ein" : esc(p.name) + " ist dran"}</h2><p class="dim">${buzz ? `<b>${esc(game.current.title)}</b> – ${esc(game.current.artist)}<br>In welches Jahr gehört das Lied?` : `Wann erschien dieses Lied? Noch ${game.deck.length} Lieder im Stapel.`}</p>
     <div class="row"><button data-act="pause">${ui.playing ? "Pause" : "Abspielen"}</button><button data-act="replay">Von vorn</button></div></div>
   <div class="panel"><h2>Reihe von ${esc(p.name)}</h2><div class="timeline">${tl}</div>
     <p class="picked">${game.choice == null ? `<span class="dim">Tippe auf ein + – dort kommt das Lied hin.</span>` : cards.length ? "Gewählt: " + slotLabel(cards, game.choice) : ""}</p>
@@ -763,6 +777,8 @@ const actions = {
   "g-join": () => { const c = cleanCode(document.getElementById("jcode").value); if (c.length < 4) return; guest = { code: c, me: null, name: null }; saveGuest(); netStop(); render(); guestStart(); },
   "g-leave": el => { if (!confirm(el.dataset.dj ? "Raum verlassen und selbst ein Spiel leiten? Dafür brauchst du Spotify Premium." : "Raum verlassen?")) return; guest = null; saveGuest(); gs = null; gsJson = ""; netStop(); render(); hostStart(); },
   "g-me": el => { guest.me = +el.dataset.i; guest.name = gs.players[guest.me].name; saveGuest(); render(); },
+  "g-slot": el => { gChoice = +el.dataset.i; gSend({ t: "slot", i: guest.me, choice: gChoice }); render(); },
+  "g-confirm": () => { if (gChoice != null) gSend({ t: "confirm", i: guest.me, choice: gChoice }); },
   "g-buzz": () => { gBuzzed = true; gSend({ t: "buzz", i: guest.me }); render(); },
   confirm: confirmChoice,
   reveal: confirmChoice,
